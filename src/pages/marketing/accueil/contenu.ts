@@ -93,6 +93,21 @@ export const PRO: Abonnement = { nom: 'Pro 20', prixMois: 2490, inclus: 20, prix
  */
 export const OFFRE_PRO_AFFICHEE = false
 
+/**
+ * L'abonnement Pro, à prix dégressif (demande de Jack du 30 novembre 2026) :
+ * il remplace l'ancien Pro à diagnostics compris (PLUS, ci-dessus, qui ne sert
+ * plus qu'à son nom). Le prix d'un diagnostic baisse avec le nombre de
+ * diagnostics par mois : le rang 0 vaut pour 1 par mois, le rang 1 pour 2, etc.
+ * À partir de SEUIL_DEVIS diagnostics par mois, l'offre est sur devis.
+ *
+ * SEUL LE PREMIER PALIER (280 CHF POUR 1 PAR MOIS) A ÉTÉ DONNÉ PAR JACK. Les
+ * suivants sont une proposition, à valider ou à remplacer avant toute mise en
+ * ligne : 25 CHF de moins par diagnostic jusqu'à 5 par mois (180 CHF, le
+ * niveau de l'ancien Pro, 890 CHF pour 5), puis 5 CHF de moins jusqu'à 9.
+ */
+export const PRIX_ABONNEMENT = [280, 255, 230, 205, 180, 175, 170, 165, 160]
+export const SEUIL_DEVIS = PRIX_ABONNEMENT.length + 1
+
 /** La durée d'engagement d'un abonnement, en mois : il se souscrit pour un an. */
 export const ENGAGEMENT_MOIS = 12
 
@@ -169,7 +184,7 @@ export const QUESTIONS: { q: string; r: string }[] = [
   },
   {
     q: 'Combien coûte Diagly ?',
-    r: `Vous payez au diagnostic, à l’unité, ou vous prenez un abonnement. ${OFFRE_PRO_AFFICHEE ? `${PLUS.nom} comprend ${PLUS.inclus} diagnostics chaque mois et ${PRO.nom} en comprend ${PRO.inclus}` : `L’abonnement ${PLUS.nom} comprend ${PLUS.inclus} diagnostics chaque mois`} ; les suivants sont facturés moins cher. Les abonnements se souscrivent pour un an et comprennent une heure de formation la première année. Pour un parc immobilier ou plusieurs équipes, l’offre Entreprise est sur devis. Le détail est sur la page Offres, et la démo est offerte.`,
+    r: `Vous payez au diagnostic, à l’unité, ou vous prenez l’abonnement ${PLUS.nom} : le prix du diagnostic y baisse avec le nombre de diagnostics que vous faites par mois. L’abonnement se souscrit pour un an et comprend une heure de formation la première année. À partir de ${SEUIL_DEVIS} diagnostics par mois, pour un parc immobilier ou plusieurs équipes, l’offre Entreprise est sur devis. Le détail est sur la page Offres, et la démo est offerte.`,
   },
   {
     q: 'Puis-je voir Diagly avant d’acheter ?',

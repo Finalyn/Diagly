@@ -13,10 +13,10 @@ import { tr } from '../../i18n'
  * cadre : une petite photo ronde, le nom et le rôle, son parcours en quelques
  * phrases et le profil LinkedIn.
  *
- * L'image, carrée à la demande de Jack, est une photo qu'il a fournie le 30
- * novembre 2026 (un relevé devant un immeuble). Les images de rénovation
- * générées avec Magnific ont été retirées avant la mise en ligne : son compte
- * gratuit n'en autorise pas l'usage commercial.
+ * L'image, carrée à la demande de Jack, est une illustration générée avec
+ * Magnific (un immeuble à rénover, avant travaux, en plan large), mise en
+ * ligne à sa demande le 30 novembre 2026. À savoir : son compte Magnific était
+ * alors en offre gratuite, qui réserve ces images à un usage personnel.
  *
  * Les textes et les portraits viennent d'equipe.ts, que la page À propos lit aussi.
  */
@@ -48,13 +48,13 @@ export function ParDesPros() {
         </dl>
         </div>
 
-        {/* À droite : une photo du relevé sur le terrain, carrée ; sous le texte sur téléphone. */}
+        {/* À droite : un immeuble à rénover, en carré ; sous le texte sur téléphone. */}
         <Apparition className="mx-auto aspect-square w-full max-w-[26rem] overflow-hidden rounded-[24px] bg-[#eef0f3] lg:max-w-none">
           <img
-            src="/accueil/terrain-carre-960.webp"
-            srcSet="/accueil/terrain-carre-560.webp 560w, /accueil/terrain-carre-960.webp 960w"
+            src="/accueil/immeuble-carre-960.webp"
+            srcSet="/accueil/immeuble-carre-560.webp 560w, /accueil/immeuble-carre-960.webp 960w"
             sizes="(min-width: 1024px) 380px, 92vw"
-            alt={tr('Devant un immeuble d’habitation, une personne le photographie avec son téléphone pour le relevé.')}
+            alt={tr('Un immeuble d’habitation des années 1960, à rénover, dans sa rue.')}
             width={960}
             height={960}
             loading="lazy"

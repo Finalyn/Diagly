@@ -1,3 +1,4 @@
+import { useId, useState } from 'react'
 import { Check, Minus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAncre, useFinDuPrerendu } from './ancre'
@@ -5,17 +6,17 @@ import { TETE_OFFRES } from '../seo'
 import { useTete } from '../tete'
 import { Apparition, Bouton, Conteneur } from './ui'
 import { typo } from './typo'
-import { CONTACT, ENGAGEMENT_MOIS, OFFRE_PRO_AFFICHEE, PLUS, PRIX_DIAGNOSTIC, PRO } from './contenu'
+import { CONTACT, ENGAGEMENT_MOIS, PLUS, PRIX_ABONNEMENT, PRIX_DIAGNOSTIC, SEUIL_DEVIS } from './contenu'
 import { Haut, Page } from './PageFonctionnalites'
-import { tr } from '../i18n'
+import { langue, tr } from '../i18n'
 
 /**
- * La page Offres, /offres : les façons de payer Diagly (à l'unité, l'abonnement
- * Pro, recommandé, Entreprise sur devis ; l'ancien abonnement des gros volumes n'est plus montré,
- * voir OFFRE_PRO_AFFICHEE dans contenu.ts), un tableau de ce que
- * contient chaque offre, et comment on démarre. Même forme que les pages des
- * fonctionnalités : le titre sur le fond quadrillé, une section sur fond gris,
- * l'appel final.
+ * La page Offres, /offres : les trois façons de payer Diagly (à l'unité ;
+ * l'abonnement Pro, recommandé, dont le prix par diagnostic baisse avec le
+ * volume, réglé par un curseur dans sa carte ; Entreprise, sur devis dès dix
+ * diagnostics par mois), un tableau de ce que contient
+ * chaque offre, et comment on démarre. Même forme que les pages des
+ * fonctionnalités : le titre sur le fond quadrillé, une section sur fond gris.
  *
  * Les montants sont affichés, sur cette page seulement (décision du
  * 30 novembre 2026) ; ils viennent de contenu.ts, rien n'est écrit en dur ici.
@@ -24,7 +25,17 @@ import { tr } from '../i18n'
  */
 const MONTANTS_AFFICHES = true
 
-const francs = (n: number) => `${n.toLocaleString('fr-CH')} CHF`
+/**
+ * Un montant dans les données de la page (offres, tableau) : toujours au format français, « 280 CHF ». Ces
+ * données sont lues une fois pour toutes les langues, et la phrase française est la clé de sa traduction.
+ */
+const francsFr = (n: number) => `${n.toLocaleString('fr-CH')} CHF`
+
+/** Un montant calculé à l'affichage (le curseur) : « 280 CHF » en français, « CHF 280 » dans les autres langues. */
+const francs = (n: number) => (langue() === 'fr' ? francsFr(n) : `CHF ${n.toLocaleString('de-CH')}`)
+
+/** Le prix du diagnostic le plus bas de l'abonnement (au plus gros volume avant le devis). */
+const PRIX_PLANCHER = PRIX_ABONNEMENT[PRIX_ABONNEMENT.length - 1]
 
 interface Offre {
   nom: string
@@ -32,6 +43,8 @@ interface Offre {
   /** Le montant et son unité, montrés seulement si MONTANTS_AFFICHES ; `note` : une précision dessous. */
   prix?: { montant: string; unite?: string; note?: string }
   points: string[]
+  /** L'abonnement à prix dégressif : la carte montre un curseur (le nombre de diagnostics par mois) et le prix du mois. */
+  degressif?: boolean
   /** L'offre qu'on conseille : sa carte est cerclée de bleu et le dit. */
   recommandee?: boolean
   action: { libelle: string; href: string }
@@ -41,18 +54,18 @@ const OFFRES: Offre[] = [
   {
     nom: 'À l’unité',
     accroche: 'Pour un diagnostic de temps en temps.',
-    prix: { montant: francs(PRIX_DIAGNOSTIC), unite: 'par diagnostic' },
+    prix: { montant: francsFr(PRIX_DIAGNOSTIC), unite: 'par diagnostic' },
     points: ['Un diagnostic complet, rapport compris', 'Métrés par l’IA, relevé et chiffrage', 'Sans abonnement'],
     action: { libelle: 'Réserver une démo', href: '/#demo' },
   },
   {
     nom: PLUS.nom,
     accroche: 'Pour un bureau qui diagnostique chaque mois.',
-    // À partir de combien de diagnostics par mois l'abonnement coûte moins que l'unité.
-    prix: { montant: francs(PLUS.prixMois), unite: 'par mois', note: `Rentable dès ${Math.ceil(PLUS.prixMois / PRIX_DIAGNOSTIC)} diagnostics par mois` },
+    // Pas de prix fixe : la carte porte un curseur (CarteOffre), qui donne le prix du mois selon le volume.
+    degressif: true,
     points: [
-      `${PLUS.inclus} diagnostics compris chaque mois`,
-      MONTANTS_AFFICHES ? `Les suivants à ${francs(PLUS.prixSuivant)}` : 'Les suivants facturés moins cher qu’à l’unité',
+      'Plus vous en faites par mois, moins chacun coûte',
+      'Moins cher qu’à l’unité dès le premier',
       `Abonnement de ${ENGAGEMENT_MOIS} mois`,
       'Une heure de formation la première année',
     ],
@@ -60,70 +73,57 @@ const OFFRES: Offre[] = [
     action: { libelle: 'Réserver une démo', href: '/#demo' },
   },
   {
-    nom: PRO.nom,
-    accroche: 'Pour un bureau dont le diagnostic est le métier.',
-    prix: { montant: francs(PRO.prixMois), unite: 'par mois' },
-    points: [
-      `${PRO.inclus} diagnostics compris chaque mois`,
-      MONTANTS_AFFICHES ? `Les suivants à ${francs(PRO.prixSuivant)}` : 'Les suivants facturés moins cher encore',
-      `Abonnement de ${ENGAGEMENT_MOIS} mois`,
-      'Une heure de formation la première année',
-    ],
-    action: { libelle: 'Réserver une démo', href: '/#demo' },
-  },
-  {
     nom: 'Entreprise',
-    accroche: 'Pour un parc immobilier ou plusieurs équipes.',
+    accroche: 'Pour de gros volumes, un parc immobilier ou plusieurs équipes.',
     prix: { montant: 'Sur devis' },
-    points: ['Un volume de diagnostics sur mesure', 'Plusieurs équipes dans un même compte', 'Relié à vos outils par l’API et les webhooks'],
+    points: [`Dès ${SEUIL_DEVIS} diagnostics par mois`, 'Plusieurs équipes dans un même compte', 'Relié à vos outils par l’API et les webhooks'],
     action: { libelle: 'Demander un devis', href: CONTACT },
   },
 ]
 
 /**
  * Ce que contient chaque offre, ligne par ligne, dans l'ordre des cartes : À
- * l'unité, Plus, Pro, Entreprise. Une valeur est un texte, ou vrai (compris)
- * ou faux (pas compris). Les montants viennent de contenu.ts.
+ * l'unité, Pro, Entreprise. Une valeur est un texte, ou vrai (compris) ou faux
+ * (pas compris). Les montants viennent de contenu.ts.
  *
  * Les fonctions de l'application sont les mêmes dans toutes les offres ; ce
- * qui change, c'est le volume, le prix du diagnostic suivant, l'engagement,
- * et ce que seule l'offre Entreprise apporte (plusieurs équipes, l'API et les
- * webhooks), comme sur l'ancienne section des tarifs.
+ * qui change, c'est le volume, le prix du diagnostic, l'engagement, et ce que
+ * seule l'offre Entreprise apporte (plusieurs équipes, l'API et les webhooks).
  */
 type Valeur = string | boolean
-const CONTENU: { titre: string; lignes: { quoi: string; valeurs: [Valeur, Valeur, Valeur, Valeur] }[] }[] = [
+const CONTENU: { titre: string; lignes: { quoi: string; valeurs: [Valeur, Valeur, Valeur] }[] }[] = [
   {
     titre: 'Le volume',
     lignes: [
-      { quoi: 'Diagnostics compris chaque mois', valeurs: ['Aucun', String(PLUS.inclus), String(PRO.inclus), 'Sur mesure'] },
-      { quoi: 'Chaque diagnostic en plus', valeurs: [francs(PRIX_DIAGNOSTIC), francs(PLUS.prixSuivant), francs(PRO.prixSuivant), 'Sur devis'] },
-      { quoi: 'Engagement', valeurs: ['Aucun', `${ENGAGEMENT_MOIS} mois`, `${ENGAGEMENT_MOIS} mois`, 'Sur devis'] },
-      { quoi: 'Une heure de formation la première année', valeurs: [false, true, true, true] },
+      { quoi: 'Diagnostics par mois', valeurs: ['À la demande', `De 1 à ${SEUIL_DEVIS - 1}`, `${SEUIL_DEVIS} et plus`] },
+      { quoi: 'Prix du diagnostic', valeurs: [francsFr(PRIX_DIAGNOSTIC), `De ${PRIX_ABONNEMENT[0]} à ${francsFr(PRIX_PLANCHER)}`, 'Sur devis'] },
+      { quoi: 'Engagement', valeurs: ['Aucun', `${ENGAGEMENT_MOIS} mois`, 'Sur devis'] },
+      { quoi: 'Une heure de formation la première année', valeurs: [false, true, true] },
     ],
   },
   {
     titre: 'Dans chaque diagnostic',
     lignes: [
-      { quoi: 'Métrés tirés de vos plans par l’IA', valeurs: [true, true, true, true] },
-      { quoi: 'Relevé guidé sur iPad et iPhone, même hors connexion', valeurs: [true, true, true, true] },
-      { quoi: 'Chiffrage par code CFC, avec votre base de prix', valeurs: [true, true, true, true] },
-      { quoi: 'Variantes de rénovation', valeurs: [true, true, true, true] },
-      { quoi: 'Rapports à l’en-tête de votre bureau', valeurs: [true, true, true, true] },
-      { quoi: 'Exports Excel, CSV et JSON', valeurs: [true, true, true, true] },
-      { quoi: 'Dossiers hébergés en Suisse', valeurs: [true, true, true, true] },
+      { quoi: 'Métrés tirés de vos plans par l’IA', valeurs: [true, true, true] },
+      { quoi: 'Relevé guidé sur iPad et iPhone, même hors connexion', valeurs: [true, true, true] },
+      { quoi: 'Chiffrage par code CFC, avec votre base de prix', valeurs: [true, true, true] },
+      { quoi: 'Variantes de rénovation', valeurs: [true, true, true] },
+      { quoi: 'Rapports à l’en-tête de votre bureau', valeurs: [true, true, true] },
+      { quoi: 'Exports Excel, CSV et JSON', valeurs: [true, true, true] },
+      { quoi: 'Dossiers hébergés en Suisse', valeurs: [true, true, true] },
     ],
   },
   {
     titre: 'Pour les grandes structures',
     lignes: [
-      { quoi: 'Plusieurs équipes dans un même compte', valeurs: [false, false, false, true] },
-      { quoi: 'API et webhooks, pour relier vos outils', valeurs: [false, false, false, true] },
+      { quoi: 'Plusieurs équipes dans un même compte', valeurs: [false, false, true] },
+      { quoi: 'API et webhooks, pour relier vos outils', valeurs: [false, false, true] },
     ],
   },
 ]
 
-/** Les offres montrées, par leur rang dans OFFRES : toutes, ou sans Pro (OFFRE_PRO_AFFICHEE, contenu.ts). */
-const MONTREES = OFFRES.map((_, i) => i).filter((i) => OFFRE_PRO_AFFICHEE || OFFRES[i].nom !== PRO.nom)
+/** Les offres montrées, par leur rang dans OFFRES. */
+const MONTREES = OFFRES.map((_, i) => i)
 
 /**
  * Le tableau sur téléphone : il tient dans la fenêtre, sans défiler de côté.
@@ -137,7 +137,7 @@ const LARGEUR = MONTREES.length === 4 ? 'max-sm:col-span-4' : 'max-sm:col-span-3
 const ETAPES: { titre: string; texte: string }[] = [
   { titre: 'La démo, offerte', texte: 'Nous vous montrons l’outil sur un bâtiment et répondons à vos questions.' },
   { titre: 'L’offre qui vous convient', texte: 'Nous regardons avec vous laquelle revient le moins cher, d’après le nombre de diagnostics que vous faites.' },
-  { titre: 'La prise en main', texte: 'Les abonnements comprennent une heure de formation la première année.' },
+  { titre: 'La prise en main', texte: 'L’abonnement comprend une heure de formation la première année.' },
 ]
 
 export function PageOffres() {
@@ -153,7 +153,7 @@ export function CorpsOffres() {
     <Page gris>
       <Haut
         titre="Les offres Diagly"
-        texte="Payez au diagnostic, ou prenez un abonnement qui en comprend chaque mois. La démo est offerte."
+        texte="Payez au diagnostic, ou prenez l’abonnement : plus vous en faites par mois, moins chacun coûte. La démo est offerte."
       />
 
       <div className="bg-[#f3f4f6]">
@@ -225,8 +225,19 @@ export function CorpsOffres() {
 
 const TITRE = 'text-balance text-[clamp(1.375rem,2.1vw,1.625rem)] font-medium leading-[1.15] tracking-[-0.03em] text-[#0b1220]'
 
+/**
+ * La carte d'une offre. Celle de l'abonnement (`degressif`) porte un curseur :
+ * combien de diagnostics par mois. Le grand chiffre est alors le prix du
+ * diagnostic (PRIX_ABONNEMENT, contenu.ts), avec dessous le prix du mois ; au
+ * bout du curseur, dix et plus : c'est sur devis, et le bouton demande un devis.
+ */
 function CarteOffre({ offre: o }: { offre: Offre }) {
-  const versLaDemo = !o.action.href.startsWith('mailto:')
+  const [nombre, setNombre] = useState(3)
+  const id = useId()
+  const surDevis = !!o.degressif && nombre >= SEUIL_DEVIS
+  const prix = PRIX_ABONNEMENT[Math.min(nombre, PRIX_ABONNEMENT.length) - 1]
+  const action = surDevis ? { libelle: 'Demander un devis', href: CONTACT } : o.action
+  const versLaDemo = !action.href.startsWith('mailto:')
   return (
     <article className={cn('flex w-full flex-col rounded-[20px] bg-white p-6 sm:p-7', o.recommandee ? 'shadow-[0_0_0_2px_#0167EA]' : 'shadow-[0_0_0_1px_rgba(11,31,68,0.06)]')}>
       <div className="flex items-baseline justify-between gap-3">
@@ -243,6 +254,42 @@ function CarteOffre({ offre: o }: { offre: Offre }) {
       )}
       {MONTANTS_AFFICHES && o.prix?.note && <p className="mt-2 text-[14px] font-medium text-[#0167EA]">{typo(o.prix.note)}</p>}
 
+      {MONTANTS_AFFICHES && o.degressif && (
+        // Dans l'ordre : le prix du diagnostic, le curseur, puis le volume et le prix du mois. Le curseur est
+        // au-dessus de la phrase, pour qu'il ne bouge pas sous le doigt quand elle change de longueur.
+        <div className="mt-5">
+          <p className="flex min-h-[2.125rem] flex-wrap items-baseline gap-x-1.5">
+            <span className="text-[30px] font-medium leading-none tracking-[-0.035em] tabular-nums text-[#0b1220]">{surDevis ? tr('Sur devis') : francs(prix)}</span>
+            {!surDevis && <span className="text-[14.5px] text-[#5b6577]">{tr('par diagnostic')}</span>}
+          </p>
+          <label htmlFor={`${id}-curseur`} className="sr-only">{tr('Diagnostics par mois')}</label>
+          <input
+            id={`${id}-curseur`}
+            type="range"
+            min={1}
+            max={SEUIL_DEVIS}
+            step={1}
+            value={nombre}
+            onChange={(e) => setNombre(Number(e.target.value))}
+            aria-valuetext={surDevis ? tr('{n} diagnostics et plus par mois', { n: SEUIL_DEVIS }) : nombre === 1 ? tr('1 diagnostic par mois') : tr('{n} diagnostics par mois', { n: nombre })}
+            className="mt-5 h-2 w-full cursor-pointer accent-[#0167EA]"
+          />
+          {/* Les deux bouts du curseur. */}
+          <div aria-hidden="true" className="mt-1.5 flex justify-between text-[12.5px] tabular-nums text-[#8a93a3]">
+            <span>1</span>
+            <span>{SEUIL_DEVIS}+</span>
+          </div>
+          {/* Le volume choisi et le prix du mois. role="status" : annoncé quand le curseur bouge. */}
+          <p role="status" className="mt-3 text-[14px] font-medium text-[#0167EA]">
+            {surDevis
+              ? tr('Dès {n} diagnostics par mois', { n: SEUIL_DEVIS })
+              : nombre === 1
+                ? tr('1 diagnostic par mois, soit {total}', { total: francs(prix * nombre) })
+                : tr('{n} diagnostics par mois, soit {total}', { n: nombre, total: francs(prix * nombre) })}
+          </p>
+        </div>
+      )}
+
       <ul className={cn('flex-1 space-y-3', MONTANTS_AFFICHES ? 'mt-6' : 'mt-5 pt-5 shadow-[inset_0_1px_0_rgba(11,31,68,0.09)]')}>
         {o.points.map((pt) => (
           <li key={pt} className="flex gap-3 text-[15px] leading-snug text-[#0b1220]">
@@ -254,8 +301,8 @@ function CarteOffre({ offre: o }: { offre: Offre }) {
       <div className="mt-7">
         {/* La réservation se fait sur l'accueil : le bouton y mène. */}
         {versLaDemo
-          ? <Bouton to={o.action.href} className="w-full">{tr(o.action.libelle)}</Bouton>
-          : <Bouton href={o.action.href} variante="contour" className="w-full">{tr(o.action.libelle)}</Bouton>}
+          ? <Bouton to={action.href} className="w-full">{tr(action.libelle)}</Bouton>
+          : <Bouton href={action.href} variante="contour" className="w-full">{tr(action.libelle)}</Bouton>}
       </div>
     </article>
   )

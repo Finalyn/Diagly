@@ -129,9 +129,9 @@ const TRAITS_BLEUS: ['v' | 'h', number, number, number][] = [
 ]
 
 /**
- * L'animation de l'app sur ordinateur, dans un cadre aux coins arrondis, seul
- * (les deux feuilles de verre gris qui dépassaient derrière lui ont été
- * retirées le 30 novembre 2026, à la demande de Jack, « pour voir »).
+ * L'animation de l'app sur ordinateur, dans un cadre aux coins arrondis, posé
+ * sur une pile de deux feuilles de verre gris qui dépassent en haut (retirées
+ * un moment le 30 novembre 2026 « pour voir », puis remises à la demande de Jack).
  *
  * Le cadre montre d'abord l'accueil de l'application, une vraie capture prise
  * sur le dossier d'exemple : c'est la première image de l'animation
@@ -146,6 +146,9 @@ const TRAITS_BLEUS: ['v' | 'h', number, number, number][] = [
  * automatique, rien ne bouge : le bouton de lecture attend. Sans vidéo, le bouton n'est qu'un dessin, et une ligne dit
  * qu'elle arrive (sauf sur téléphone, où le cadre est trop petit pour elle).
  */
+/** Une feuille de verre derrière le cadre de la vidéo. */
+const VERRE = 'absolute -z-10 h-24 rounded-t-xl backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.95),inset_0_0_0_1px_rgba(255,255,255,0.35),0_0_0_1px_rgba(15,23,42,0.07),0_10px_24px_-14px_rgba(15,23,42,0.25)] sm:rounded-t-2xl'
+
 function Video() {
   // Dans le navigateur, la page vit ; dans le HTML du build, pas encore : la capture seule, sans bouton.
   const vivante = useSyncExternalStore(sansAbonnement, () => true, () => false)
@@ -177,6 +180,9 @@ function Video() {
   return (
     <div className="mx-auto mt-14 w-full max-w-[1200px] px-4 pb-16 sm:px-6 sm:pb-24 lg:mt-16 lg:px-8">
       <div className="dp-anim relative isolate mx-auto w-full max-w-[1040px]">
+        {/* Deux feuilles de verre gris, vides, qui dépassent derrière le cadre : une pile de fenêtres. */}
+        <span aria-hidden="true" className={cn(VERRE, 'inset-x-[7%] -top-5 bg-[linear-gradient(to_bottom,rgba(120,128,142,0.14),rgba(120,128,142,0.04))] sm:-top-7')} />
+        <span aria-hidden="true" className={cn(VERRE, 'inset-x-[3.5%] -top-2.5 bg-[linear-gradient(to_bottom,rgba(120,128,142,0.24),rgba(120,128,142,0.08))] sm:-top-3.5')} />
         <figure className="group/cadre relative aspect-[1800/1125] w-full overflow-hidden rounded-xl bg-white shadow-[0_0_0_1px_rgba(11,31,68,0.1),0_30px_70px_-30px_rgba(11,31,68,0.32)] [container-type:inline-size] sm:rounded-2xl">
           <figcaption className="sr-only">{tr('L’application Diagly sur ordinateur : l’accueil, avec le dossier à reprendre, ses relevés, ses urgences et son coût estimé. L’animation suit un dossier : les quatre façons de le créer, la lecture des plans par l’IA, le relevé d’un ouvrage et de son état, le chiffrage, les variantes de rénovation, puis le rapport.')}
           </figcaption>

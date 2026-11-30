@@ -64,7 +64,7 @@ const APPLICATION = {
   '@id': `${SITE}/#application`,
   name: 'Diagly',
   url: `${SITE}/`,
-  image: `${SITE}/og-image.jpg`,
+  image: `${SITE}/og-diagly.jpg`,
   applicationCategory: 'BusinessApplication',
   operatingSystem: 'Web, iOS, iPadOS, macOS, Windows',
   inLanguage: 'fr-CH',
@@ -188,7 +188,7 @@ export function teteArticle(a: Article): Tete {
       ORGANISATION,
       {
         '@type': 'BlogPosting', '@id': `${url}#article`, mainEntityOfPage: url, url, headline: a.titre, description: a.description,
-        abstract: a.enBref, inLanguage: 'fr-CH', datePublished: a.date, dateModified: a.date, image: `${SITE}/og-image.jpg`,
+        abstract: a.enBref, inLanguage: 'fr-CH', datePublished: a.date, dateModified: a.date, image: `${SITE}/og-diagly.jpg`,
         author: { '@id': `${SITE}/#organisation` }, publisher: { '@id': `${SITE}/#organisation` }, about: a.sujet,
       },
       filDAriane([['Accueil', '/'], ['Blog', '/blog'], [a.titre, `/blog/${a.slug}`]]),

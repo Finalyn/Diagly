@@ -20,14 +20,16 @@ import { cn } from '@/lib/utils'
  */
 
 /**
- * Les images du volet de droite, dans l'ordre : deux photos fournies par Jack
- * le 30 novembre 2026. Les images de rénovation générées avec Magnific ont été
- * retirées avant la mise en ligne (pas d'usage commercial sur son compte
- * gratuit). Pour en ajouter, mettre le fichier dans public/accueil/connexion/.
+ * Les images du volet de droite, dans l'ordre : trois illustrations générées
+ * avec Magnific (des immeubles à rénover, avant travaux, en plan large), mises
+ * en ligne à la demande de Jack le 30 novembre 2026. À savoir : son compte
+ * Magnific était alors en offre gratuite, qui réserve ces images à un usage
+ * personnel. Pour en changer, mettre le fichier dans public/accueil/connexion/.
  */
 const PHOTOS: { src: string; alt: string }[] = [
-  { src: '/accueil/connexion/terrain-1.webp', alt: 'Devant un immeuble d’habitation, une personne le photographie avec son téléphone.' },
-  { src: '/accueil/connexion/terrain-2.webp', alt: 'Devant un immeuble, une personne tient son téléphone : l’app Diagly y affiche la façade.' },
+  { src: '/accueil/connexion/immeuble-1.webp', alt: 'Un immeuble d’habitation au bord d’un lac, à rénover.' },
+  { src: '/accueil/connexion/immeuble-2.webp', alt: 'Un immeuble locatif des années 1970, à rénover, dans son quartier.' },
+  { src: '/accueil/connexion/immeuble-3.webp', alt: 'Une maison de vieille ville à rénover, sur une rue pavée.' },
 ]
 /** Le temps que reste une image, en millisecondes. */
 const DUREE_PHOTO = 6500
@@ -95,7 +97,7 @@ function Vitrine() {
           aria-hidden={i === rang ? undefined : true}
           decoding="async"
           loading={i === 0 ? 'eager' : 'lazy'}
-          className={cn('absolute inset-0 h-full w-full object-cover transition-opacity duration-[1400ms] ease-in-out', i === rang ? 'opacity-100' : 'opacity-0')}
+          className={cn('absolute inset-0 h-full w-full object-cover object-[50%_82%] transition-opacity duration-[1400ms] ease-in-out', i === rang ? 'opacity-100' : 'opacity-0')}
         />
       ))}
       {/* Un voile bleu nuit en haut, pour que le texte se lise sur le ciel. */}

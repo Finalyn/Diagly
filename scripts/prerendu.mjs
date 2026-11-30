@@ -167,9 +167,9 @@ ${m.FONCTIONNALITES_CLES.map((x) => `- ${x}`).join('\n')}
 ## Tarifs
 
 - Diagnostic à l’unité, sans abonnement.
-- Abonnement ${m.PLUS.nom} : ${m.PLUS.inclus} diagnostics compris par mois, les suivants facturés moins cher.
-${m.OFFRE_PRO_AFFICHEE ? `- Abonnement ${m.PRO.nom} : ${m.PRO.inclus} diagnostics compris par mois, les suivants facturés moins cher encore.\n` : ''}- Les abonnements se souscrivent pour ${m.ENGAGEMENT_MOIS} mois et comprennent une heure de formation la première année.
-- Entreprise : sur devis (volume sur mesure, plusieurs équipes, API et webhooks).
+- Abonnement ${m.PLUS.nom} : le prix du diagnostic baisse avec le nombre de diagnostics par mois.
+- L’abonnement se souscrit pour ${m.ENGAGEMENT_MOIS} mois et comprend une heure de formation la première année.
+- Entreprise : sur devis, à partir de ${m.SEUIL_DEVIS} diagnostics par mois (volume sur mesure, plusieurs équipes, API et webhooks).
 - Le tarif adapté au volume est présenté pendant la démo, qui est offerte.
 
 ## Pages

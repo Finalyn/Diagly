@@ -12,7 +12,8 @@
  * modalités de facturation (prix hors taxe ou toutes taxes comprises, rythme
  * de facturation, délai de paiement), ce que devient un abonnement à son terme
  * (renouvellement ou non), les conditions du premier diagnostic offert, et le
- * droit d'usage commercial des images générées (conditions de Magnific).
+ * droit d'usage commercial des images générées (l'offre gratuite de Magnific
+ * ne le donne pas : passer à une offre payante ou changer d'images).
  *
  * Un bloc est un paragraphe (une chaîne) ou une liste (un tableau de chaînes).
  */
@@ -81,7 +82,7 @@ export const MENTIONS: DocumentLegal = {
           'Icônes : Lucide, sous licence ISC.',
           'Cartes de l’application : fond de carte © CARTO, données © les contributeurs d’OpenStreetMap.',
           'Adresses et données des bâtiments : services de la Confédération suisse (geo.admin.ch, Office fédéral de topographie swisstopo, registres fédéraux).',
-          'Images : les captures de l’application sont réelles, prises sur un dossier d’exemple.',
+          'Images : les captures de l’application sont réelles, prises sur un dossier d’exemple. Les images d’immeubles sont des illustrations générées par intelligence artificielle, avec Magnific.',
         ],
       ],
     },
@@ -321,8 +322,8 @@ export const CGV: DocumentLegal = {
       blocs: [
         [
           'À l’unité : vous payez chaque diagnostic, sans abonnement.',
-          'L’abonnement : des diagnostics sont compris chaque mois, les suivants sont facturés à un prix réduit, et une heure de formation est comprise la première année.',
-          'Entreprise : une offre sur devis, pour un parc immobilier ou plusieurs équipes.',
+          'L’abonnement : vous choisissez un nombre de diagnostics par mois, le prix du diagnostic baisse avec ce nombre, et une heure de formation est comprise la première année.',
+          'Entreprise : une offre sur devis, pour dix diagnostics et plus par mois, un parc immobilier ou plusieurs équipes.',
         ],
         'Le contenu et le prix de chaque offre sont ceux de la page Offres au jour de la commande.',
       ],

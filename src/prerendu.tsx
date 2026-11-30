@@ -115,5 +115,5 @@ export { LANGUES, LANGUES_OUVERTES, ouvrirReleve, fermerReleve, poserReperes } f
 
 export { ARTICLES } from './pages/marketing/blog/articles'
 export { FONCTIONS } from './pages/marketing/accueil/fonctions'
-export { QUESTIONS, PLUS, PRO, ENGAGEMENT_MOIS, CONTACT, OFFRE_PRO_AFFICHEE } from './pages/marketing/accueil/contenu'
+export { QUESTIONS, PLUS, PRO, ENGAGEMENT_MOIS, CONTACT, OFFRE_PRO_AFFICHEE, SEUIL_DEVIS } from './pages/marketing/accueil/contenu'
 export { SITE, FONCTIONNALITES_CLES } from './pages/marketing/seo'
