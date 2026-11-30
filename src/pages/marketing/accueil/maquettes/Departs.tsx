@@ -45,7 +45,7 @@ const OUTILS: { titre: string; texte: string; recommande?: boolean; visuel: Reac
 
 export function Departs() {
   return (
-    <ul className="mt-12 grid gap-4 sm:mt-16 md:grid-cols-2">
+    <ul className="mt-8 grid gap-4 sm:mt-10 md:grid-cols-2">
       {OUTILS.map((o, i) => (
         <Apparition as="li" key={o.titre} delai={(i % 2) * 90} className="group flex flex-col overflow-hidden rounded-[28px] border border-black/[0.06] bg-[#f4f5f7]">
           <figure role="img" aria-label={o.description} className="relative m-0 h-[240px] overflow-hidden bg-gradient-to-b from-white via-[#f6f9fd] to-[#e7effc] sm:h-[270px]">

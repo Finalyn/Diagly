@@ -1,5 +1,3 @@
-import { Calculator, ClipboardCheck, Database, FileText, MessageCircle, Ruler, Smartphone, type LucideIcon } from 'lucide-react'
-
 /**
  * Le contenu du site public qui n'est pas de la mise en page : la
  * navigation, les tarifs et les questions fréquentes.
@@ -8,12 +6,16 @@ import { Calculator, ClipboardCheck, Database, FileText, MessageCircle, Ruler, S
  * vivent ici, en un seul endroit, et les sections les lisent. Le modèle du
  * 20 octobre 2026 : le diagnostic à l'unité, deux abonnements qui comprennent
  * des diagnostics chaque mois et facturent les suivants moins cher, et une
- * offre Entreprise sur devis. Pas de diagnostic offert : c'est la démo qui l'est.
+ * offre Entreprise sur devis. La démo est offerte ; depuis le 30 novembre 2026,
+ * le premier diagnostic aussi (PREMIER_DIAGNOSTIC_OFFERT).
  *
  * Depuis le 4 novembre 2026, les tarifs ne sont plus sur le site : ni section
  * sur l'accueil, ni montant dans la FAQ ou les données pour les moteurs. Le
- * tarif est présenté pendant la démo. Les montants restent notés ici.
+ * tarif est présenté pendant la démo. Les montants restent notés ici. La page
+ * Offres (PageOffres.tsx, 30 novembre 2026) est la seule à les afficher.
  */
+
+import { cheminFonction } from './fonctions'
 
 /** Un outil de Diagly dans le menu déroulant « Fonctionnalités ». */
 export interface OutilNav {
@@ -21,29 +23,41 @@ export interface OutilNav {
   label: string
   /** Ce qu'il fait, en quelques mots. */
   detail: string
-  icone: LucideIcon
 }
 
-/** Le menu déroulant « Fonctionnalités » : chaque outil mène à sa section de la page. */
+/**
+ * Le menu déroulant « Fonctionnalités » : chaque entrée mène à la page de sa
+ * fonctionnalité (fonctions.ts), dans l'ordre d'un dossier (le créer, le relever, le chiffrer, le
+ * remettre), puis ce qui entoure le dossier. Deux colonnes : garder un nombre
+ * pair d'entrées.
+ */
 export const OUTILS_NAV: OutilNav[] = [
-  { href: '/fonctionnalites#metres', label: 'Métrés par l’IA', detail: 'Vos plans, lus et mesurés', icone: Ruler },
-  { href: '/fonctionnalites#releve', label: 'Relevé guidé', detail: 'Le tour du bâtiment en 7 étapes', icone: ClipboardCheck },
-  { href: '/fonctionnalites#base', label: 'Base de prix CFC', detail: 'Vos prix, par ouvrage et par état', icone: Database },
-  { href: '/fonctionnalites#chiffrage', label: 'Chiffrage CFC', detail: 'Le coût, ouvrage par ouvrage', icone: Calculator },
-  { href: '/fonctionnalites#rapports', label: 'Rapports', detail: 'À l’en-tête de votre bureau', icone: FileText },
-  { href: '/fonctionnalites#assistant', label: 'Assistant Diagly', detail: 'Vos dossiers, en questions', icone: MessageCircle },
-  { href: '/fonctionnalites#app', label: 'App iPhone et iPad', detail: 'Sur le terrain, même sans réseau', icone: Smartphone },
+  { href: cheminFonction('demarrer'), label: 'Création du dossier', detail: 'Plans, adresse ou document' },
+  { href: cheminFonction('metres'), label: 'Métrés par l’IA', detail: 'Vos plans, lus et mesurés' },
+  { href: cheminFonction('visite'), label: 'Organisation de la visite', detail: 'Contacts, rendez-vous, e-mails prêts' },
+  { href: cheminFonction('releve'), label: 'Relevé guidé', detail: 'Le tour du bâtiment en 7 étapes' },
+  { href: cheminFonction('base'), label: 'Base de prix CFC', detail: 'Vos prix, par ouvrage et par état' },
+  { href: cheminFonction('chiffrage'), label: 'Chiffrage CFC', detail: 'Le coût, ouvrage par ouvrage' },
+  { href: cheminFonction('variantes'), label: 'Variantes de rénovation', detail: 'Plusieurs solutions, leur écart' },
+  { href: cheminFonction('energie'), label: 'Estimation énergétique', detail: 'Une étiquette indicative, de A à G' },
+  { href: cheminFonction('rapports'), label: 'Rapports', detail: 'À l’en-tête de votre bureau' },
+  { href: cheminFonction('entrees'), label: 'Plusieurs entrées', detail: 'Un immeuble, un seul relevé' },
+  { href: cheminFonction('assistant'), label: 'Assistant Diagly', detail: 'Vos dossiers, en questions' },
+  { href: cheminFonction('prestataires'), label: 'Prestataires', detail: 'À qui confier la suite' },
+  { href: cheminFonction('integrations'), label: 'Exports et intégrations', detail: 'Excel, API et webhooks' },
+  { href: cheminFonction('app'), label: 'App iPhone et iPad', detail: 'Sur le terrain, même sans réseau' },
 ]
 
 /**
- * Le menu du haut, le même sur toutes les pages du site (LienSite, ui.tsx).
- * Fonctionnalités ouvre la liste des outils (OUTILS_NAV). Le blog n'y figure
- * pas : il sert au référencement, et le pied de page y mène.
+ * Le menu du haut, le même sur toutes les pages du site (LienSite, ui.tsx) :
+ * trois entrées. Fonctionnalités ouvre la liste des outils (OUTILS_NAV) ;
+ * Offres et À propos mènent à leur page. Le blog et les questions
+ * fréquentes n'y figurent pas : le pied de page y mène.
  */
 export const NAV: { href: string; label: string; outils?: OutilNav[] }[] = [
   { href: '/fonctionnalites', label: 'Fonctionnalités', outils: OUTILS_NAV },
-  { href: '/#pros', label: 'Pourquoi Diagly' },
-  { href: '/#faq', label: 'FAQ' },
+  { href: '/offres', label: 'Offres' },
+  { href: '/a-propos', label: 'À propos' },
 ]
 
 /** Le prix d'un diagnostic acheté à l'unité, en CHF. */
@@ -60,13 +74,45 @@ export interface Abonnement {
   prixSuivant: number
 }
 
-export const PLUS: Abonnement = { nom: 'Plus', prixMois: 890, inclus: 5, prixSuivant: 180 }
-export const PRO: Abonnement = { nom: 'Pro', prixMois: 2490, inclus: 20, prixSuivant: 120 }
+/**
+ * L'abonnement présenté sur le site. Il s'appelait « Plus » ; depuis le 30 novembre 2026, c'est lui qu'on
+ * appelle « Pro » (la constante garde son nom dans le code).
+ */
+export const PLUS: Abonnement = { nom: 'Pro', prixMois: 890, inclus: 5, prixSuivant: 180 }
+/**
+ * L'ancien abonnement « Pro », pour les gros volumes : il n'est plus présenté (OFFRE_PRO_AFFICHEE) et son
+ * nom est provisoire, puisque « Pro » désigne maintenant l'autre. À renommer s'il revient.
+ */
+export const PRO: Abonnement = { nom: 'Pro 20', prixMois: 2490, inclus: 20, prixSuivant: 120 }
+
+/**
+ * L'offre Pro est-elle présentée sur le site ? Faux depuis le 30 novembre
+ * 2026 : la page Offres montre À l'unité, Pro (l'ancien Plus, recommandé) et
+ * Entreprise, et la FAQ ne cite plus l'ancien Pro. Ses montants restent ci-dessus ; remettre vrai la
+ * fait revenir partout.
+ */
+export const OFFRE_PRO_AFFICHEE = false
 
 /** La durée d'engagement d'un abonnement, en mois : il se souscrit pour un an. */
 export const ENGAGEMENT_MOIS = 12
 
+/**
+ * L'offre de bienvenue, annoncée dans la section de réservation d'une démo :
+ * le premier diagnostic est offert (demande du 30 novembre 2026 ; jusque-là,
+ * seule la démo l'était). Mettre faux pour revenir à « la démo est offerte ».
+ */
+export const PREMIER_DIAGNOSTIC_OFFERT = true
+
 export const CONTACT = 'mailto:contact@diagly.ch'
+
+/**
+ * Le support : son adresse et son téléphone, le même numéro que celui de
+ * Finalyn (donnés par Jack le 30 novembre 2026). Le téléphone tel qu'on
+ * l'écrit, et tel qu'un téléphone le compose.
+ */
+export const SUPPORT = 'mailto:support@diagly.ch'
+export const TELEPHONE = '+41 79 639 36 84'
+export const APPELER = 'tel:+41796393684'
 
 /**
  * Devenir partenaire : un e-mail déjà préparé. L'annuaire est tenu par
@@ -123,11 +169,11 @@ export const QUESTIONS: { q: string; r: string }[] = [
   },
   {
     q: 'Combien coûte Diagly ?',
-    r: `Vous payez au diagnostic, à l’unité, ou vous prenez un abonnement. ${PLUS.nom} comprend ${PLUS.inclus} diagnostics chaque mois et ${PRO.nom} en comprend ${PRO.inclus} ; les suivants sont facturés moins cher. Les abonnements se souscrivent pour un an et comprennent une heure de formation la première année. Pour un parc immobilier ou plusieurs équipes, l’offre Entreprise est sur devis. Le tarif adapté à votre volume vous est présenté pendant la démo, qui est offerte.`,
+    r: `Vous payez au diagnostic, à l’unité, ou vous prenez un abonnement. ${OFFRE_PRO_AFFICHEE ? `${PLUS.nom} comprend ${PLUS.inclus} diagnostics chaque mois et ${PRO.nom} en comprend ${PRO.inclus}` : `L’abonnement ${PLUS.nom} comprend ${PLUS.inclus} diagnostics chaque mois`} ; les suivants sont facturés moins cher. Les abonnements se souscrivent pour un an et comprennent une heure de formation la première année. Pour un parc immobilier ou plusieurs équipes, l’offre Entreprise est sur devis. Le détail est sur la page Offres, et la démo est offerte.`,
   },
   {
     q: 'Puis-je voir Diagly avant d’acheter ?',
-    r: 'Oui. Réservez une démo : nous vous montrons l’outil, du plan au rapport, et répondons à vos questions. Elle est offerte.',
+    r: 'Oui. Réservez une démo : nous vous montrons l’outil sur un bâtiment et répondons à vos questions. Elle est offerte.',
   },
 ]
 
@@ -139,14 +185,29 @@ export const QUESTIONS: { q: string; r: string }[] = [
 export const LIEN_APP_STORE = ''
 
 /**
- * La vidéo de présentation, dans l'écran de l'ordinateur du héros. Vide, l'écran
- * montre sa place (« La vidéo arrive bientôt »), sans lecteur.
+ * L'animation du héros : Diagly sur ordinateur, 37 s, muette, en 16:10 comme
+ * son cadre. Une souris suit un dossier : les quatre façons de le créer, les
+ * métrés lus par l'IA, le relevé (étape, ouvrage, état), le chiffrage, les
+ * variantes, le rapport. Elle part de l'accueil de l'app et y revient :
+ * public/accueil/app-accueil.webp, l'image fixe du cadre, en est la première
+ * image. Vide, le cadre montre sa place (« La vidéo arrive bientôt »), sans
+ * lecteur.
  *
- * En attente pour la mise en ligne : l'écran montre sa place. Le film
- * « parcours » du 3 novembre 2026 (projet diagly-film, 48 s, réduit pour le
- * web en public/accueil/diagly-presentation.mp4) n'est pas publié.
+ * Elle est montée dans le projet diagly-film (ordi.html), à partir de captures
+ * de l'app locale, puis réduite pour le web :
+ *   ffmpeg -i sortie/diagly-ordi-1920x1200.mp4 -an -c:v libx264 -preset veryslow -crf 28
+ *     -pix_fmt yuv420p -movflags +faststart public/accueil/diagly-ordi.mp4
+ *
+ * Sans voix off : essayée le 30 novembre 2026 (synthèse), puis retirée. Une
+ * version sonore se monterait dans diagly-film avec outils/voix.mjs.
+ *
+ * Le film « parcours » du 3 novembre 2026 (48 s, avec titres, iPad et iPhone,
+ * public/accueil/diagly-presentation.mp4) n'est pas publié.
  */
-export const VIDEO_PRESENTATION = ''
+export const VIDEO_PRESENTATION = '/accueil/diagly-ordi.mp4'
 
-/** Vrai quand la vidéo a une bande son : le bouton du son n'apparaît qu'alors. Le film du 3 novembre est muet. */
+/**
+ * Vrai quand la vidéo a une voix off : le cadre montre alors le bouton qui coupe
+ * le son. L'animation est muette.
+ */
 export const VIDEO_A_DU_SON = false

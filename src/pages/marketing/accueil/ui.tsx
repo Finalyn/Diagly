@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { prefixe, tr } from '../i18n'
 import { ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { typo } from './typo'
@@ -14,6 +15,13 @@ import { typo } from './typo'
 
 /** L'anneau de focus de la page : bleu Diagly, décalé, visible au clavier seulement. */
 export const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-[#0167EA]'
+
+/**
+ * Ce qui n'existe qu'en français (l'application, la connexion, le blog, la
+ * gestion d'une démo) : depuis le site dans une autre langue, on y va par un
+ * lien simple, hors du préfixe de langue que porte le routeur.
+ */
+const horsLangue = (to: string) => prefixe() !== '' && /^\/(login|register|forgot-password|app|blog|demo)(?:[/?#]|$)/.test(to)
 
 const BOUTON = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-[15px] font-medium transition-colors'
 
@@ -36,8 +44,8 @@ export function Bouton({ children, to, href, variante = 'plein', className }: {
     variante === 'clair' && 'bg-white text-[#0b1220] hover:bg-white/90',
     className,
   )
-  if (to) return <Link to={to} className={styles}>{children}</Link>
-  return <a href={href} className={styles}>{children}</a>
+  if (to && !horsLangue(to)) return <Link to={to} className={styles}>{children}</Link>
+  return <a href={to ?? href} className={styles}>{children}</a>
 }
 
 /**
@@ -54,7 +62,7 @@ export function LienSite({ to, className, children, onClick, 'aria-label': ariaL
   'aria-label'?: string
 }) {
   const { pathname } = useLocation()
-  if (/^(mailto:|https?:)/.test(to)) return <a href={to} className={className} onClick={onClick} aria-label={ariaLabel}>{children}</a>
+  if (/^(mailto:|tel:|https?:)/.test(to) || horsLangue(to)) return <a href={to} className={className} onClick={onClick} aria-label={ariaLabel}>{children}</a>
   const [chemin, ancre] = to.split('#')
   if (ancre !== undefined && (chemin === '' || chemin === pathname)) {
     return <a href={`#${ancre}`} className={className} onClick={onClick} aria-label={ariaLabel}>{children}</a>
@@ -109,9 +117,14 @@ export function Accent({ children, clair }: { children: ReactNode; clair?: boole
   return <span className={cn('inline-block', clair ? 'text-[#a9cbff]' : 'text-[#0167EA]')}>{children}</span>
 }
 
-/** La largeur commune des sections, avec la gouttière de 16 px sur téléphone. */
-export function Conteneur({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('mx-auto w-full max-w-[1200px] px-4 sm:px-6 lg:px-8', className)}>{children}</div>
+/**
+ * La largeur commune des sections, avec la gouttière de 16 px sur téléphone.
+ * `aligne` : la largeur de la barre du haut (1040 px, Entete.tsx) et du cadre
+ * de la vidéo du héros ; le contenu commence alors au bord gauche de la barre
+ * et finit à son bord droit. C'est la largeur des sections de l'accueil.
+ */
+export function Conteneur({ children, className, aligne }: { children: ReactNode; className?: string; aligne?: boolean }) {
+  return <div className={cn('mx-auto w-full px-4 sm:px-6', aligne ? 'max-w-[1088px]' : 'max-w-[1200px] lg:px-8', className)}>{children}</div>
 }
 
 /**
@@ -157,7 +170,7 @@ export function Apparition({ children, className, delai = 0, as: Balise = 'div' 
  */
 export function Maquette({ description, children, className }: { description: string; children: ReactNode; className?: string }) {
   return (
-    <figure role="img" aria-label={description} className={cn('m-0', className)}>
+    <figure role="img" aria-label={tr(description)} className={cn('m-0', className)}>
       <div aria-hidden="true">{children}</div>
     </figure>
   )

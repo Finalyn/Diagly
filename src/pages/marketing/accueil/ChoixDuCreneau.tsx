@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { heureLisible, type Creneau, type JourLibre } from './creneaux'
+import { tr } from '../i18n'
 
 /**
  * Choisir un créneau de démo : les jours qui en ont, cinq par cinq, puis les
@@ -34,13 +35,13 @@ export function ChoixDuCreneau({ jours, valeur, onChange }: {
     <div>
       <fieldset>
         <div className="flex items-center justify-between gap-3">
-          <legend className="text-[15px] font-semibold text-[#0b1220]">Quel jour&nbsp;?</legend>
+          <legend className="text-[15px] font-semibold text-[#0b1220]">{tr('Quel jour\u00a0?')}</legend>
           {pages > 1 && (
             <div className="flex gap-1.5">
-              <button type="button" className={fleche} onClick={() => setPage((p) => p - 1)} disabled={page === 0} aria-label="Jours précédents">
+              <button type="button" className={fleche} onClick={() => setPage((p) => p - 1)} disabled={page === 0} aria-label={tr('Jours précédents')}>
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <button type="button" className={fleche} onClick={() => setPage((p) => p + 1)} disabled={page >= pages - 1} aria-label="Jours suivants">
+              <button type="button" className={fleche} onClick={() => setPage((p) => p + 1)} disabled={page >= pages - 1} aria-label={tr('Jours suivants')}>
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
@@ -74,7 +75,7 @@ export function ChoixDuCreneau({ jours, valeur, onChange }: {
       </fieldset>
 
       <fieldset className="mt-6">
-        <legend className="text-[15px] font-semibold text-[#0b1220]">À quelle heure&nbsp;?</legend>
+        <legend className="text-[15px] font-semibold text-[#0b1220]">{tr('À quelle heure\u00a0?')}</legend>
         {jour ? (
           <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-5">
             {jour.heures.map((h) => {
@@ -93,7 +94,7 @@ export function ChoixDuCreneau({ jours, valeur, onChange }: {
             })}
           </div>
         ) : (
-          <p className="mt-3 rounded-xl border border-dashed border-black/[0.1] px-4 py-3 text-[13.5px] text-[#8a8f98]">Choisissez d’abord un jour.</p>
+          <p className="mt-3 rounded-xl border border-dashed border-black/[0.1] px-4 py-3 text-[13.5px] text-[#8a8f98]">{tr('Choisissez d’abord un jour.')}</p>
         )}
       </fieldset>
     </div>

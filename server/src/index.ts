@@ -176,14 +176,19 @@ if (STATIC_DIR && existsSync(STATIC_DIR)) {
     app.get("/mobile/*", (_req, res) => res.sendFile(join(mobileDir, "index.html")));
   }
   // Les pages publiques, rendues en HTML au build (scripts/prerendu.mjs) :
-  // l'accueil, les fonctionnalités, le blog et ses articles arrivent avec leur
+  // l'accueil, les fonctionnalités (et la page de chacune), le blog et ses articles arrivent avec leur
   // texte, leur tête et leurs données structurées, pour les moteurs de
   // recherche et les assistants d'IA qui ne lisent pas le JavaScript.
   // L'application, elle, garde index.html. Placé avant les fichiers
   // statiques : sinon « / » servirait la coquille de l'application.
   const PRERENDU = join(STATIC_DIR, "prerendu");
-  app.get(["/", "/fonctionnalites", "/blog", "/blog/:slug"], (req, res, next) => {
-    const nom = req.path === "/" ? "index.html" : `${req.path.replace(/^\/+|\/+$/g, "")}.html`;
+  // Le site existe aussi en anglais, en allemand et en italien, sous /en, /de et /it
+  // (le blog reste en français) : leurs pages sont rendues dans prerendu/<langue>/.
+  const PAGES_DU_SITE = ["/", "/fonctionnalites", "/fonctionnalites/:slug", "/offres", "/a-propos", "/securite", "/mentions-legales", "/confidentialite", "/cgu", "/cgv"];
+  const PAGES_TRADUITES = ["en", "de", "it"].flatMap((l) => PAGES_DU_SITE.map((p) => `/${l}${p === "/" ? "" : p}`));
+  app.get([...PAGES_DU_SITE, "/blog", "/blog/:slug", ...PAGES_TRADUITES], (req, res, next) => {
+    const chemin = req.path.replace(/^\/+|\/+$/g, "");
+    const nom = chemin === "" ? "index.html" : /^(en|de|it)$/.test(chemin) ? `${chemin}/index.html` : `${chemin}.html`;
     if (!/^[a-z0-9/-]+\.html$/.test(nom)) return next();
     const fichier = join(PRERENDU, nom);
     if (!fichier.startsWith(PRERENDU) || !existsSync(fichier)) return next();

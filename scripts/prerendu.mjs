@@ -3,8 +3,8 @@
 // L'application est une page React : sans JavaScript, un robot ne voit
 // qu'une page vide. Les moteurs de recherche et la plupart des assistants
 // d'IA (ChatGPT, Claude, Perplexity) lisent le HTML tel qu'il arrive. Ce
-// script rend donc chaque page publique (accueil, fonctionnalités, blog et
-// articles) avec sa tête (titre, description, adresse canonique, données
+// script rend donc chaque page publique (accueil, fonctionnalités et la page
+// de chacune, blog et articles) avec sa tête (titre, description, adresse canonique, données
 // structurées), dans dist/prerendu/. Le serveur sert ces fichiers pour ces
 // adresses (server/src/index.ts) ; l'application, elle, garde dist/index.html.
 //
@@ -15,7 +15,7 @@
 // Lancé par `npm run build`, après la compilation du site.
 
 import { build } from 'vite'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -23,6 +23,9 @@ const RACINE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = join(RACINE, 'dist')
 const SSR = join(RACINE, 'dist-prerendu')
 const SORTIE = join(DIST, 'prerendu')
+// Les relevés de traduction (phrases à traduire, phrases manquantes, textes hors traduction) : hors du dépôt et du build.
+const RELEVE = join(RACINE, 'node_modules/.cache/diagly-i18n')
+mkdirSync(RELEVE, { recursive: true })
 
 // 1. Le code des pages, compilé pour Node.
 await build({
@@ -43,14 +46,16 @@ const gabarit = readFileSync(join(DIST, 'index.html'), 'utf8')
 const attribut = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 const texte = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
-function avecLaTete(html, t) {
+/** La tête d'une page. `langue` : celle de la page ; `autres` : la même page dans chaque langue, pour hreflang. */
+function avecLaTete(html, t, langue = 'fr', autres = null) {
   const url = `${m.SITE}${t.chemin === '/' ? '/' : t.chemin}`
+  html = html.replace('<html lang="fr">', `<html lang="${langue}">`)
   const remplacer = (motif, valeur) => {
     if (!motif.test(html)) throw new Error(`Gabarit : introuvable ${motif}`)
     html = html.replace(motif, valeur)
   }
   remplacer(/<title>[^<]*<\/title>/, `<title>${texte(t.titre)}</title>`)
-  remplacer(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${attribut(t.description)}" />\n    <link rel="canonical" href="${url}" />`)
+  remplacer(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${attribut(t.description)}" />\n    <link rel="canonical" href="${url}" />${autres ? autres.map(([l, u]) => `\n    <link rel="alternate" hreflang="${l}" href="${u}" />`).join('') : ''}`)
   remplacer(/<meta property="og:type" content="[^"]*" \/>/, `<meta property="og:type" content="${t.type}" />`)
   remplacer(/<meta property="og:url" content="[^"]*" \/>/, `<meta property="og:url" content="${url}" />`)
   remplacer(/<meta property="og:title" content="[^"]*" \/>/, `<meta property="og:title" content="${attribut(t.titre)}" />`)
@@ -64,15 +69,73 @@ function avecLaTete(html, t) {
 }
 
 rmSync(SORTIE, { recursive: true, force: true })
-for (const page of m.PAGES) {
-  const corps = m.rendre(page)
-  let html = avecLaTete(gabarit, page.tete)
-  if (!html.includes('<div id="root"></div>')) throw new Error('Gabarit : <div id="root"></div> introuvable')
-  html = html.replace('<div id="root"></div>', `<div id="prerendu">${corps}</div><div id="root"></div>`)
-  const fichier = join(SORTIE, page.fichier)
-  mkdirSync(dirname(fichier), { recursive: true })
-  writeFileSync(fichier, html)
-  console.log(`prérendu ${page.tete.chemin.padEnd(48)} ${Math.round(html.length / 1024)} Ko`)
+// Chaque page en français ; puis, pour tout le site sauf le blog, en anglais, en allemand et en italien
+// (dans prerendu/<langue>/). Les pages traduites se citent entre elles (hreflang).
+// Tant que les autres langues ne sont pas ouvertes (LANGUES_OUVERTES, i18n), seul le français est rendu.
+const LANGUES_RENDUES = m.LANGUES_OUVERTES ? m.LANGUES : ['fr']
+const traduites = new Set(m.LANGUES_OUVERTES ? m.PAGES_TRADUITES : [])
+const adresses = []
+m.ouvrirReleve()
+for (const langue of LANGUES_RENDUES) {
+  for (const page of langue === 'fr' ? m.PAGES : m.PAGES_TRADUITES) {
+    const tete = m.teteDansLangue(page.tete, langue)
+    const autres = traduites.has(page)
+      ? [...m.LANGUES.map((l) => [l, m.SITE + m.teteDansLangue(page.tete, l).chemin]), ['x-default', m.SITE + page.tete.chemin]]
+      : null
+    const corps = m.rendre(page, langue)
+    let html = avecLaTete(gabarit, tete, langue, autres)
+    if (!html.includes('<div id="root"></div>')) throw new Error('Gabarit : <div id="root"></div> introuvable')
+    html = html.replace('<div id="root"></div>', `<div id="prerendu">${corps}</div><div id="root"></div>`)
+    const fichier = join(SORTIE, langue === 'fr' ? page.fichier : join(langue, page.fichier))
+    mkdirSync(dirname(fichier), { recursive: true })
+    writeFileSync(fichier, html)
+    adresses.push({ chemin: tete.chemin, source: page.tete.chemin })
+    if (langue === 'fr') console.log(`prérendu ${page.tete.chemin.padEnd(48)} ${Math.round(html.length / 1024)} Ko`)
+  }
+  if (langue !== 'fr') console.log(`prérendu en « ${langue} » : ${m.PAGES_TRADUITES.length} pages`)
+}
+
+// Les phrases à traduire : celles que le rendu a fait passer par la traduction, et celles
+// écrites dans le code (`tr('…')`), dont certaines ne s'affichent qu'en cours d'usage.
+// Le relevé est écrit dans node_modules/.cache/diagly-i18n/a-traduire.json, et le build dit ce qui manque à chaque langue.
+const releve = new Set(m.fermerReleve())
+const lireSources = (dossier) => {
+  for (const nom of readdirSync(dossier, { withFileTypes: true })) {
+    const chemin = join(dossier, nom.name)
+    if (nom.isDirectory()) { if (!/blog|maquettes|i18n/.test(nom.name)) lireSources(chemin) }
+    else if (/\.tsx?$/.test(nom.name)) {
+      for (const x of readFileSync(chemin, 'utf8').matchAll(/\btr\('((?:[^'\\]|\\.)*)'/g)) {
+        const phrase = x[1].replace(/\\u00a0/g, '\u00a0').replace(/\\n/g, '\n').replace(/\\(['\\])/g, '$1').trim()
+        if (phrase) releve.add(phrase)
+      }
+    }
+  }
+}
+lireSources(join(RACINE, 'src/pages/marketing'))
+const phrases = [...releve].filter((p) => /\p{L}{2}/u.test(p)).sort((a, b) => a.localeCompare(b, 'fr'))
+writeFileSync(join(RELEVE, 'a-traduire.json'), JSON.stringify(phrases, null, 1))
+for (const langue of m.LANGUES.filter((l) => l !== 'fr')) {
+  const dico = JSON.parse(readFileSync(join(RACINE, `src/pages/marketing/i18n/${langue}.json`), 'utf8'))
+  const manquent = phrases.filter((p) => !(p in dico))
+  writeFileSync(join(RELEVE, `manquent-${langue}.json`), JSON.stringify(manquent, null, 1))
+  console.log(`traduction « ${langue} » : ${phrases.length - manquent.length} phrases sur ${phrases.length}${manquent.length ? ` (${manquent.length} manquent, voir node_modules/.cache/diagly-i18n/manquent-${langue}.json)` : ''}`)
+}
+
+// Le contrôle (DIAGLY_CONTROLE=1) : les textes des pages qui ne passent pas par la traduction.
+if (process.env.DIAGLY_CONTROLE) {
+  m.poserReperes(true)
+  const restes = new Map()
+  for (const page of m.PAGES_TRADUITES) {
+    const html = m.rendre(page, 'en', true).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/g, '')
+    const morceaux = [...html.matchAll(/>([^<]+)</g)].map((x) => x[1]).concat([...html.matchAll(/ (?:alt|aria-label|title|placeholder)="([^"]*)"/g)].map((x) => x[1]))
+    for (const brut of morceaux) {
+      const reste = brut.replace(/\u27e6[^\u27e7]*\u27e7/g, '').replace(/&[a-z#0-9]+;/gi, ' ').trim()
+      if (/\p{L}{2}/u.test(reste) && !restes.has(reste)) restes.set(reste, page.tete.chemin)
+    }
+  }
+  m.poserReperes(false)
+  writeFileSync(join(RELEVE, 'hors-traduction.json'), JSON.stringify([...restes].map(([texte, page]) => ({ texte, page })), null, 1))
+  console.log(`contrôle : ${restes.size} textes hors traduction (node_modules/.cache/diagly-i18n/hors-traduction.json)`)
 }
 
 // 3. Le plan du site.
@@ -80,7 +143,7 @@ const aujourdhui = new Date().toISOString().slice(0, 10)
 const datesArticles = new Map(m.ARTICLES.map((a) => [`/blog/${a.slug}`, a.date]))
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${m.PAGES.map((p) => `  <url><loc>${m.SITE}${p.tete.chemin === '/' ? '/' : p.tete.chemin}</loc><lastmod>${datesArticles.get(p.tete.chemin) ?? aujourdhui}</lastmod></url>`).join('\n')}
+${adresses.map((a) => `  <url><loc>${m.SITE}${a.chemin}</loc><lastmod>${datesArticles.get(a.source) ?? aujourdhui}</lastmod></url>`).join('\n')}
 </urlset>
 `
 writeFileSync(join(DIST, 'sitemap.xml'), sitemap)
@@ -102,8 +165,7 @@ ${m.FONCTIONNALITES_CLES.map((x) => `- ${x}`).join('\n')}
 
 - Diagnostic à l’unité, sans abonnement.
 - Abonnement ${m.PLUS.nom} : ${m.PLUS.inclus} diagnostics compris par mois, les suivants facturés moins cher.
-- Abonnement ${m.PRO.nom} : ${m.PRO.inclus} diagnostics compris par mois, les suivants facturés moins cher encore.
-- Les abonnements se souscrivent pour ${m.ENGAGEMENT_MOIS} mois et comprennent une heure de formation la première année.
+${m.OFFRE_PRO_AFFICHEE ? `- Abonnement ${m.PRO.nom} : ${m.PRO.inclus} diagnostics compris par mois, les suivants facturés moins cher encore.\n` : ''}- Les abonnements se souscrivent pour ${m.ENGAGEMENT_MOIS} mois et comprennent une heure de formation la première année.
 - Entreprise : sur devis (volume sur mesure, plusieurs équipes, API et webhooks).
 - Le tarif adapté au volume est présenté pendant la démo, qui est offerte.
 
@@ -111,6 +173,10 @@ ${m.FONCTIONNALITES_CLES.map((x) => `- ${x}`).join('\n')}
 
 - [Accueil](${m.SITE}/): ce qu’est Diagly, ce qu’il fait et questions fréquentes.
 - [Fonctionnalités](${m.SITE}/fonctionnalites): chaque outil de Diagly, montré sur l’application.
+${m.FONCTIONS.map((f) => `- [${f.nom}](${m.SITE}/fonctionnalites/${f.slug}): ${f.texte}`).join('\n')}
+- [Offres](${m.SITE}/offres): à l’unité, par abonnement ou sur devis ; la démo est offerte.
+- [À propos](${m.SITE}/a-propos): d’où vient Diagly, qui l’a créé et qui le publie.
+- [Sécurité](${m.SITE}/securite): hébergement en Suisse, connexion, cloisonnement des bureaux, ce qui est transmis à l’IA.
 - [Blog](${m.SITE}/blog): guides pratiques sur le diagnostic de bâtiment en Suisse.
 ${m.ARTICLES.map((a) => `- [${a.titre}](${m.SITE}/blog/${a.slug}): ${a.description}`).join('\n')}
 
@@ -135,4 +201,4 @@ const articlesEnTexte = m.ARTICLES.map((a) => [
 writeFileSync(join(DIST, 'llms-full.txt'), `${llms}\n## Articles\n\n${articlesEnTexte}\n`)
 
 rmSync(SSR, { recursive: true, force: true })
-console.log(`sitemap.xml (${m.PAGES.length} adresses), llms.txt et llms-full.txt écrits.`)
+console.log(`sitemap.xml (${adresses.length} adresses), llms.txt et llms-full.txt écrits.`)

@@ -10,6 +10,7 @@ import { estAppNative } from '@/lib/plateforme'
 import { demarrerNatif } from '@/lib/natif'
 import { chargerFile } from '@/lib/hors-ligne/file-envoi'
 import { rattraperLesStyles } from '@/lib/rechargement'
+import { chargerDictionnaire, langueDuChemin } from '@/pages/marketing/i18n'
 
 // Persistance du cache (requêtes + mutations en attente) sur IndexedDB : les données
 // restent disponibles hors-ligne et au redémarrage de l'app (chantier, sous-sol).
@@ -30,7 +31,19 @@ rattraperLesStyles()
 // affichage : la première liste montrée contient déjà les saisies pas encore
 // envoyées. La lecture prend quelques millisecondes ; si elle traîne, on
 // n'attend pas plus d'une seconde, et la file rafraîchit les listes à la fin.
-Promise.race([chargerFile(), new Promise((r) => setTimeout(r, 1000))]).finally(() => {
+// Le site public dans une autre langue que le français : son dictionnaire est
+// chargé avant le premier affichage (marketing/i18n). En français, rien à charger.
+const DICTIONNAIRES = {
+  en: () => import('@/pages/marketing/i18n/en.json'),
+  de: () => import('@/pages/marketing/i18n/de.json'),
+  it: () => import('@/pages/marketing/i18n/it.json'),
+}
+const langueDuSite = langueDuChemin(window.location.pathname)
+const dictionnairePret = langueDuSite === 'fr'
+  ? Promise.resolve()
+  : DICTIONNAIRES[langueDuSite]().then((d) => chargerDictionnaire(langueDuSite, d.default as Record<string, string>)).catch(() => undefined)
+
+Promise.all([Promise.race([chargerFile(), new Promise((r) => setTimeout(r, 1000))]), dictionnairePret]).finally(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <PersistQueryClientProvider

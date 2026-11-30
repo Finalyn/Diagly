@@ -102,7 +102,7 @@ export function Login() {
             className="h-12 text-center text-xl tracking-[0.4em] font-semibold"
           />
           {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-          <Button type="submit" className="w-full h-11 rounded-xl bg-white border border-black/[0.12] text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.06)] hover:bg-muted/60" disabled={loading || code.length < 6}>
+          <Button type="submit" className="w-full h-11 rounded-xl border-transparent bg-[#0167EA] text-white shadow-none backdrop-blur-none hover:border-transparent hover:bg-[#0154c4] supports-[backdrop-filter]:bg-[#0167EA] supports-[backdrop-filter]:hover:bg-[#0154c4]" disabled={loading || code.length < 6}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Vérification…</> : 'Vérifier'}
           </Button>
           {parEmail && (
@@ -154,7 +154,7 @@ export function Login() {
           <Link to="/forgot-password" className="text-neutral-900 font-medium hover:underline">Mot de passe oublié ?</Link>
         </div>
 
-        <Button type="submit" className="w-full h-11 rounded-xl bg-white border border-black/[0.12] text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.06)] hover:bg-muted/60" disabled={loading}>
+        <Button type="submit" className="w-full h-11 rounded-xl border-transparent bg-[#0167EA] text-white shadow-none backdrop-blur-none hover:border-transparent hover:bg-[#0154c4] supports-[backdrop-filter]:bg-[#0167EA] supports-[backdrop-filter]:hover:bg-[#0154c4]" disabled={loading}>
           {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connexion…</> : 'Se connecter'}
         </Button>
       </form>

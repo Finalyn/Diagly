@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom'
+import { prefixe } from '@/pages/marketing/i18n'
 import { lazy, Suspense, useEffect, type ComponentType } from 'react'
 import { Loader2 } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -39,6 +40,21 @@ const ProjectPhotos = lazy(() => named(import('@/pages/app/ProjectPhotos'), 'Pro
 // pas sur le paquet que tout utilisateur de l'application télécharge.
 const Accueil = lazy(() => named(import('@/pages/marketing/accueil/Accueil'), 'Accueil'))
 const PageFonctionnalites = lazy(() => named(import('@/pages/marketing/accueil/PageFonctionnalites'), 'PageFonctionnalites'))
+const PageFonction = lazy(() => named(import('@/pages/marketing/accueil/PageFonctionnalites'), 'PageFonction'))
+const PageOffres = lazy(() => named(import('@/pages/marketing/accueil/PageOffres'), 'PageOffres'))
+/**
+ * La base du routeur : celle du build, suivie du préfixe de langue du site
+ * public quand l'adresse en porte un (/en, /de, /it ; voir marketing/i18n).
+ * Les routes et les liens du site s'écrivent ainsi sans la langue.
+ */
+const BASE_DU_ROUTEUR = prefixe() ? import.meta.env.BASE_URL.replace(/\/$/, '') + prefixe() : import.meta.env.BASE_URL
+
+const PageAPropos = lazy(() => named(import('@/pages/marketing/accueil/PageAPropos'), 'PageAPropos'))
+const PageSecurite = lazy(() => named(import('@/pages/marketing/accueil/PageSecurite'), 'PageSecurite'))
+const PageMentions = lazy(() => named(import('@/pages/marketing/accueil/PageLegale'), 'PageMentions'))
+const PageConfidentialite = lazy(() => named(import('@/pages/marketing/accueil/PageLegale'), 'PageConfidentialite'))
+const PageCGU = lazy(() => named(import('@/pages/marketing/accueil/PageLegale'), 'PageCGU'))
+const PageCGV = lazy(() => named(import('@/pages/marketing/accueil/PageLegale'), 'PageCGV'))
 const PageBlog = lazy(() => named(import('@/pages/marketing/blog/PageBlog'), 'PageBlog'))
 const PageArticle = lazy(() => named(import('@/pages/marketing/blog/PageArticle'), 'PageArticle'))
 const ProjectRapports = lazy(() => named(import('@/pages/app/ProjectRapports'), 'ProjectRapports'))
@@ -99,7 +115,7 @@ function App() {
   useEffect(() => { requestAnimationFrame(() => masquerEcranDeLancement()) }, [])
 
   return (
-    <BrowserRouter basename={import.meta.env.BASE_URL}>
+    <BrowserRouter basename={BASE_DU_ROUTEUR}>
       <FiletDeSecurite>
       <Suspense fallback={<PageLoader />}>
         <Routes>
@@ -110,6 +126,15 @@ function App() {
               (ou sur la connexion, que ProtectedRoute impose au besoin). */}
           <Route path="/" element={estAppNative ? <Navigate to="/app" replace /> : <Accueil />} />
           <Route path="/fonctionnalites" element={estAppNative ? <Navigate to="/app" replace /> : <PageFonctionnalites />} />
+          <Route path="/fonctionnalites/:slug" element={estAppNative ? <Navigate to="/app" replace /> : <PageFonction />} />
+          <Route path="/offres" element={estAppNative ? <Navigate to="/app" replace /> : <PageOffres />} />
+          <Route path="/a-propos" element={estAppNative ? <Navigate to="/app" replace /> : <PageAPropos />} />
+          <Route path="/securite" element={estAppNative ? <Navigate to="/app" replace /> : <PageSecurite />} />
+          {/* Les pages légales restent lisibles depuis l'app iPhone/iPad. */}
+          <Route path="/mentions-legales" element={<PageMentions />} />
+          <Route path="/confidentialite" element={<PageConfidentialite />} />
+          <Route path="/cgu" element={<PageCGU />} />
+          <Route path="/cgv" element={<PageCGV />} />
           <Route path="/blog" element={estAppNative ? <Navigate to="/app" replace /> : <PageBlog />} />
           <Route path="/blog/:slug" element={estAppNative ? <Navigate to="/app" replace /> : <PageArticle />} />
           <Route path="/bientot" element={<Soon />} />
@@ -118,7 +143,7 @@ function App() {
           <Route path="/landing" element={<Navigate to="/" replace />} />
           <Route path="/landing-2" element={<Navigate to="/" replace />} />
           <Route path="/landing-3" element={<Navigate to="/" replace />} />
-          <Route path="/tarifs" element={<Navigate to={{ pathname: '/', hash: '#demo' }} replace />} />
+          <Route path="/tarifs" element={<Navigate to="/offres" replace />} />
 
           {/* Raccourci : /dashboard -> app (redirige vers /login si non connecté) */}
           <Route path="/dashboard" element={<Navigate to="/app/dashboard" replace />} />

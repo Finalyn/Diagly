@@ -273,6 +273,17 @@ html.natif :where(img, svg) {
 .dp-pop { animation: dp-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: bottom right; }
 
 
+/* ============ Page d'accueil : le héros ============ */
+/* Les cercles du bouton de lecture respirent (Hero.tsx). */
+@keyframes hero-onde {
+  from { scale: 1; }
+  to { scale: 1.05; }
+}
+.hero-onde { animation: hero-onde 2.6s ease-in-out infinite alternate; }
+.hero-onde:nth-of-type(3) { animation-delay: 0.25s; }
+.hero-onde:nth-of-type(4) { animation-delay: 0.5s; }
+
+
 /* ============ Pages publiques pré-rendues ============ */
 /* Au build, chaque page publique est rendue en HTML dans #prerendu
    (scripts/prerendu.mjs) : c'est ce que lisent les moteurs et les assistants
@@ -340,8 +351,8 @@ html.natif :where(img, svg) {
 .sc-joue .sc-passe { animation: sc-entre 0.5s cubic-bezier(0.22, 1, 0.36, 1) both, sc-sort 0.4s ease forwards; }
 .sc-joue .sc-glisse { animation: sc-glisse 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .sc-joue .sc-efface { animation: sc-sort 0.4s ease both; }
-.sc-joue .sc-plateau { animation: sc-plateau 1.6s cubic-bezier(0.65, 0, 0.35, 1) both; }
-.sc-joue .sc-pivote { animation: sc-pivote 1.6s cubic-bezier(0.65, 0, 0.35, 1) both; }
+.sc-joue .sc-plateau { animation: sc-plateau 0.9s cubic-bezier(0.65, 0, 0.35, 1) both; }
+.sc-joue .sc-pivote { animation: sc-pivote 0.9s cubic-bezier(0.65, 0, 0.35, 1) both; }
 .sc-joue .sc-leve, .sc-joue .sc-arase { animation-duration: var(--d, 0.6s); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); animation-fill-mode: both; }
 .sc-joue .sc-leve.sc-face-s { animation-name: sc-face-s; }
 .sc-joue .sc-leve.sc-face-n { animation-name: sc-face-n; }

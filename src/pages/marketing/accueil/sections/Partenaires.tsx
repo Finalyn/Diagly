@@ -1,4 +1,4 @@
-import { ArrowRight, ClipboardList, DoorOpen, Handshake, type LucideIcon } from 'lucide-react'
+import { ClipboardList, DoorOpen, Handshake, type LucideIcon } from 'lucide-react'
 import { METIERS } from '@/lib/partenaires'
 import { Apparition, Bouton, Conteneur, EnTeteCentre } from '../ui'
 import { typo } from '../typo'
@@ -85,7 +85,7 @@ export function Partenaires() {
             </div>
             <div className="flex flex-col items-start gap-3 lg:items-end">
               <Bouton href={DEVENIR_PARTENAIRE} variante="clair" className="px-6">
-                Devenir partenaire<ArrowRight className="h-4 w-4" aria-hidden="true" />
+                Devenir partenaire
               </Bouton>
               <p className="max-w-[17rem] text-[13px] leading-[1.5] text-white/60 lg:text-right">
                 {typo('L’annuaire est tenu par l’équipe Diagly : chaque partenaire y est ajouté après vérification.')}

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { SITE, type Tete } from './seo'
+import { langue, prefixe, tr } from './i18n'
 
 /**
  * La tête d'une page publique, mise à jour en arrivant sur la page : titre de
@@ -13,8 +14,12 @@ import { SITE, type Tete } from './seo'
 export function useTete(tete: Tete) {
   useEffect(() => {
     const avant = { titre: document.title, metas: new Map<Element, string | null>() }
-    document.title = tete.titre
-    const url = `${SITE}${tete.chemin === '/' ? '/' : tete.chemin}`
+    const titre = tr(tete.titre)
+    const description = tr(tete.description)
+    document.title = titre
+    const langueAvant = document.documentElement.lang
+    document.documentElement.lang = langue()
+    const url = `${SITE}${prefixe()}${tete.chemin === '/' && prefixe() ? '' : tete.chemin}`
     const poser = (selecteur: string, creer: () => HTMLElement, attribut: string, valeur: string) => {
       let el = document.head.querySelector(selecteur)
       if (!el) { el = creer(); document.head.appendChild(el) }
@@ -22,16 +27,17 @@ export function useTete(tete: Tete) {
       el.setAttribute(attribut, valeur)
     }
     const meta = (cle: string, nom: string) => () => { const m = document.createElement('meta'); m.setAttribute(cle, nom); return m }
-    poser('meta[name="description"]', meta('name', 'description'), 'content', tete.description)
+    poser('meta[name="description"]', meta('name', 'description'), 'content', description)
     poser('link[rel="canonical"]', () => { const l = document.createElement('link'); l.rel = 'canonical'; return l }, 'href', url)
-    poser('meta[property="og:title"]', meta('property', 'og:title'), 'content', tete.titre)
-    poser('meta[property="og:description"]', meta('property', 'og:description'), 'content', tete.description)
+    poser('meta[property="og:title"]', meta('property', 'og:title'), 'content', titre)
+    poser('meta[property="og:description"]', meta('property', 'og:description'), 'content', description)
     poser('meta[property="og:url"]', meta('property', 'og:url'), 'content', url)
     poser('meta[property="og:type"]', meta('property', 'og:type'), 'content', tete.type)
-    poser('meta[name="twitter:title"]', meta('name', 'twitter:title'), 'content', tete.titre)
-    poser('meta[name="twitter:description"]', meta('name', 'twitter:description'), 'content', tete.description)
+    poser('meta[name="twitter:title"]', meta('name', 'twitter:title'), 'content', titre)
+    poser('meta[name="twitter:description"]', meta('name', 'twitter:description'), 'content', description)
     return () => {
       document.title = avant.titre
+      document.documentElement.lang = langueAvant
       for (const [el, valeur] of avant.metas) {
         if (valeur === null) el.remove()
         else el.setAttribute(el.tagName === 'LINK' ? 'href' : 'content', valeur)

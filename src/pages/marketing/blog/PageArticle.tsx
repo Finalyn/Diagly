@@ -10,6 +10,7 @@ import { AppelFinal, PiedDePage } from '../accueil/sections/Fin'
 import { teteArticle } from '../seo'
 import { useTete } from '../tete'
 import { ARTICLES, articleDe, dateLongue, type Article } from './articles'
+import { cheminFonction } from '../accueil/fonctions'
 
 /**
  * Un article du blog, /blog/:slug. Une adresse inconnue ramène à la liste.
@@ -111,8 +112,8 @@ export function CorpsArticle({ article: a }: { article: Article }) {
                 </p>
                 <p className="mt-3 text-balance text-[clamp(1.4rem,2.4vw,1.8rem)] font-medium leading-[1.2] tracking-[-0.03em]">{typo(a.lien.libelle)}</p>
                 <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-                  <Bouton to={`/fonctionnalites#${a.lien.ancre}`} variante="clair" className="w-full px-6 sm:w-auto">
-                    Voir la fonctionnalité<ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <Bouton to={cheminFonction(a.lien.ancre)} variante="clair" className="w-full px-6 sm:w-auto">
+                    Voir la fonctionnalité
                   </Bouton>
                   <Bouton to="/#demo" className="w-full bg-white/10 px-6 shadow-none ring-1 ring-inset ring-white/30 hover:bg-white/15 sm:w-auto">
                     Réserver une démo

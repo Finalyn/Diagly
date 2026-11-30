@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { tr } from '../../i18n'
 
 /**
  * Un iPad Pro à l'horizontale, avec un vrai écran de Diagly.
@@ -38,7 +39,7 @@ export function IPad({ nom, alt, sizes, priorite, className }: {
       src={`${base}-1600.webp`}
       srcSet={srcSet.join(', ')}
       sizes={sizes}
-      alt={alt}
+      alt={tr(alt)}
       width={1382}
       height={1090}
       loading={priorite ? 'eager' : 'lazy'}

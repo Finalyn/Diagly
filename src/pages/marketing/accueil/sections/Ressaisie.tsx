@@ -1,4 +1,4 @@
-import { ArrowRight, Check } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Apparition, Bouton, Conteneur } from '../ui'
 import { typo } from '../typo'
@@ -31,7 +31,7 @@ export function Ressaisie() {
             <p className="mt-6 max-w-[28rem] text-pretty text-[17px] leading-[1.65] text-[#6b7280]">
               {typo('Les métrés, le relevé, les prix et le rapport vivent dans le même dossier. Ce que vous recopiez aujourd’hui d’un outil à l’autre, Diagly le reprend pour vous.')}
             </p>
-            <Bouton href="#demo" className="mt-8 px-6">Réserver une démo<ArrowRight className="h-4 w-4" aria-hidden="true" /></Bouton>
+            <Bouton href="#demo" className="mt-8 px-6">Réserver une démo</Bouton>
           </Apparition>
 
           <div className="relative">

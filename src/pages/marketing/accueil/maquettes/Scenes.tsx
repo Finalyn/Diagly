@@ -59,13 +59,14 @@ const VANTAIL = 2.05
  * dessin ; puis chaque groupe d'ouvrages prend la couleur de son CFC, l'un
  * après l'autre.
  */
-const LECTURE = 0.5
-const BASCULE = 3.4
-const REZ = 5.1
+const LECTURE = 0.3
+const BASCULE = 1.7
+/** Le plan a fini de se coucher (0,9 s, index.css) : les murs partent. */
+const REZ = 2.7
 /** Le temps que mettent les murs à monter (--d, index.css). */
-const MONTEE = 1.4
-const COULEURS = REZ + MONTEE + 0.3
-const PAS = 0.45
+const MONTEE = 0.8
+const COULEURS = REZ + MONTEE + 0.2
+const PAS = 0.22
 
 /**
  * Les ouvrages du rez, chacun avec son CFC, comme dans le chiffrage
@@ -95,7 +96,7 @@ const GROUPES: { couleur: string; ouvrages: Ouvrage[] }[] = [
   { couleur: '#10b981', ouvrages: ['sol'] },
 ]
 const groupe = (o: Ouvrage) => GROUPES.findIndex((g) => g.ouvrages.includes(o))
-const FIN = COULEURS + (GROUPES.length - 1) * PAS + 0.6
+const FIN = COULEURS + (GROUPES.length - 1) * PAS + 0.4
 
 /** Combien de groupes ont déjà leur couleur, et celui qu'on survole. */
 interface Vue { etape: number; survol: number | null }
@@ -361,7 +362,7 @@ function Pieces({ anime = false, style }: { anime?: boolean; style?: CSSProperti
           <rect
             key={p.numero}
             className={anime ? 'sc-fondu' : undefined}
-            style={anime ? a(LECTURE + i * 0.1) : undefined}
+            style={anime ? a(LECTURE + i * 0.06) : undefined}
             x={x1} y={Y(y2)} width={x2 - x1} height={y2 - y1}
             fill={TEINTE[p.sia]} fillOpacity={0.16} stroke={TEINTE[p.sia]} strokeWidth={0.05}
           />
@@ -371,7 +372,7 @@ function Pieces({ anime = false, style }: { anime?: boolean; style?: CSSProperti
         <text
           key={p.numero}
           className="sc-passe"
-          style={a(LECTURE + 0.3 + i * 0.12, BASCULE - 0.3)}
+          style={a(LECTURE + 0.2 + i * 0.07, BASCULE - 0.2)}
           x={(p.r[0] + p.r[2]) / 2} y={Y((p.r[1] + p.r[3]) / 2 - 0.62)}
           fontSize={0.5} fontWeight={600} fill="#0154c4" textAnchor="middle"
         >

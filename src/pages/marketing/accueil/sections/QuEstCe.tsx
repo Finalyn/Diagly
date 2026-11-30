@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, Calculator, ClipboardCheck, FileText, HardHat, Target, Timer, type LucideIcon } from 'lucide-react'
+import { Calculator, ClipboardCheck, FileText, HardHat, Target, Timer, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Apparition, Bouton, Conteneur, MarqueIA } from '../ui'
 import { Defileur } from '../Defileur'
@@ -39,7 +39,7 @@ export function QuEstCe() {
               {typo('Créé par des professionnels du bâtiment suisse, Diagly lit vos plans, vous guide pendant la visite, chiffre les travaux par code CFC et sort le rapport à l’en-tête de votre bureau.')}
             </p>
             <Bouton href="#demo" className="mt-8 px-6">
-              Réserver une démo<ArrowRight className="h-4 w-4" aria-hidden="true" />
+              Réserver une démo
             </Bouton>
             <p className="mt-6 flex items-center gap-2.5 text-[14px] font-medium text-[#0b1220]">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#eef5ff] text-[#0167EA]"><HardHat className="h-4 w-4" aria-hidden="true" /></span>

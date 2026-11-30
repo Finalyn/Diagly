@@ -2,6 +2,7 @@ import { Check } from 'lucide-react'
 import { Apparition, Conteneur, LienFleche } from '../ui'
 import { typo } from '../typo'
 import { BadgeAppStore } from '../BadgeAppStore'
+import { cheminFonction } from '../fonctions'
 
 /**
  * L'app iPhone sur l'accueil : le grand texte et le badge App Store à
@@ -41,7 +42,7 @@ export function AppIPhone() {
             </ul>
             <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3">
               <BadgeAppStore />
-              <LienFleche to="/fonctionnalites#app">Voir l’app en détail</LienFleche>
+              <LienFleche to={cheminFonction('app')}>Voir l’app en détail</LienFleche>
             </div>
           </Apparition>
 

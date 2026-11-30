@@ -1,5 +1,7 @@
 import { CONTACT, QUESTIONS } from './accueil/contenu'
+import { FONCTIONS, type Fonction } from './accueil/fonctions'
 import { ARTICLES, type Article } from './blog/articles'
+import type { DocumentLegal } from './accueil/legal'
 
 /**
  * Le référencement du site public : pour chaque page, son titre, sa
@@ -87,7 +89,7 @@ function faq(questions: { q: string; r: string }[]) {
 
 export const TETE_ACCUEIL: Tete = {
   chemin: '/',
-  titre: 'Diagly : logiciel de diagnostic de bâtiment en Suisse, des plans au rapport chiffré',
+  titre: 'Diagly : logiciel de diagnostic de bâtiment en Suisse, métrés, relevé et chiffrage CFC',
   description: 'Diagly tire les métrés de vos plans avec l’IA, guide le relevé sur iPad et iPhone, chiffre les travaux par code CFC et sort le rapport à votre en-tête. Créé par des professionnels du bâtiment suisse, hébergé en Suisse.',
   type: 'website',
   jsonld: [ORGANISATION, APPLICATION, { '@type': 'WebSite', '@id': `${SITE}/#site`, url: `${SITE}/`, name: 'Diagly', inLanguage: 'fr-CH', publisher: { '@id': `${SITE}/#organisation` } }, faq(QUESTIONS)],
@@ -98,7 +100,65 @@ export const TETE_FONCTIONNALITES: Tete = {
   titre: 'Fonctionnalités de Diagly : métrés par l’IA, relevé hors connexion, chiffrage CFC, rapports',
   description: 'Démarrer un dossier, métrés par l’IA, relevé sur iPad et iPhone même hors connexion, base de prix CFC, chiffrage, présentation 16:9, rapports et assistant : chaque outil de Diagly, montré sur l’application.',
   type: 'website',
-  jsonld: [ORGANISATION, APPLICATION, filDAriane([['Accueil', '/'], ['Fonctionnalités', '/fonctionnalites']])],
+  jsonld: [
+    ORGANISATION, APPLICATION,
+    filDAriane([['Accueil', '/'], ['Fonctionnalités', '/fonctionnalites']]),
+    {
+      '@type': 'ItemList', name: 'Fonctionnalités de Diagly',
+      itemListElement: FONCTIONS.map((f, i) => ({ '@type': 'ListItem', position: i + 1, name: f.nom, url: `${SITE}/fonctionnalites/${f.slug}` })),
+    },
+  ],
+}
+
+/** La page d'une fonctionnalité : son nom et son titre dans l'onglet, sa phrase en description. */
+export function teteFonction(f: Fonction): Tete {
+  const chemin = `/fonctionnalites/${f.slug}`
+  return {
+    chemin,
+    titre: `${f.nom} : ${f.titre.replace(/[.?!]+$/, '')} | Diagly`,
+    description: f.texte,
+    type: 'website',
+    jsonld: [
+      ORGANISATION,
+      filDAriane([['Accueil', '/'], ['Fonctionnalités', '/fonctionnalites'], [f.nom, chemin]]),
+    ],
+  }
+}
+
+export const TETE_OFFRES: Tete = {
+  chemin: '/offres',
+  titre: 'Offres Diagly : au diagnostic, par abonnement ou sur devis',
+  description: 'Diagly se paie au diagnostic, à l’unité, ou par abonnement avec des diagnostics compris chaque mois ; l’offre Entreprise est sur devis. La démo est offerte.',
+  type: 'website',
+  jsonld: [ORGANISATION, APPLICATION, filDAriane([['Accueil', '/'], ['Offres', '/offres']])],
+}
+
+export const TETE_A_PROPOS: Tete = {
+  chemin: '/a-propos',
+  titre: 'À propos de Diagly : un logiciel de diagnostic bâtiment créé en Suisse romande',
+  description: 'Diagly est un logiciel suisse de diagnostic de bâtiment, imaginé et créé en Suisse romande par deux personnes du métier, le dessin du bâtiment et le chiffrage des travaux, et publié par Finalyn.',
+  type: 'website',
+  jsonld: [ORGANISATION, filDAriane([['Accueil', '/'], ['À propos', '/a-propos']])],
+}
+
+export const TETE_SECURITE: Tete = {
+  chemin: '/securite',
+  titre: 'Sécurité de Diagly : hébergement en Suisse, connexion protégée, données cloisonnées',
+  description: 'Comment Diagly protège vos dossiers : hébergement en Suisse chez Infomaniak, double authentification, cloisonnement par bureau, liens signés qui expirent, aucun traceur, et ce qui est transmis à l’IA.',
+  type: 'website',
+  jsonld: [ORGANISATION, filDAriane([['Accueil', '/'], ['Sécurité', '/securite']])],
+}
+
+/** La tête d'une page légale (mentions légales, confidentialité, conditions générales). */
+export function teteLegale(d: DocumentLegal): Tete {
+  const chemin = `/${d.slug}`
+  return {
+    chemin,
+    titre: `${d.titre} · Diagly`,
+    description: d.texte,
+    type: 'website',
+    jsonld: [ORGANISATION, filDAriane([['Accueil', '/'], [d.nom, chemin]])],
+  }
 }
 
 export const TETE_BLOG: Tete = {

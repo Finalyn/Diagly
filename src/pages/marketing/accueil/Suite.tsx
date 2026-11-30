@@ -3,18 +3,20 @@ import { ParDesPros } from './sections/ParDesPros'
 import { Atouts } from './sections/Atouts'
 import { Demo } from './sections/Demo'
 import { Questions } from './sections/Questions'
-import { PiedDePage } from './sections/Fin'
+import { AppelFinal, PiedDePage } from './sections/Fin'
 
 /**
  * Tout ce qui suit le héros, chargé à part : le haut de la page s'affiche
  * sans attendre ces maquettes, qui arrivent pendant qu'on lit le titre.
  *
- * L'accueil suit le modèle d'inview.ch, en clair. Sous le héros, dont
- * l'écran devient la vidéo de présentation (Hero.tsx) : ce que Diagly change
- * (imaginé par des pros du bâtiment, il ramène un diagnostic de trois jours
- * au temps de la visite), les principales fonctionnalités, puis la réservation d'une démo, que visent
- * tous les boutons « Réserver une démo », et les questions. Ni tarifs ni
- * blog : le tarif est présenté pendant la démo, le blog sert au référencement.
+ * Sous le héros (le titre, l'animation de l'app), un bloc de couleur alterne
+ * avec une section sur blanc, pour que deux blocs ne se touchent pas : les
+ * principales fonctionnalités (bloc gris), qui a fait Diagly et comment il est
+ * pensé (blanc), la réservation d'une démo (bloc bleu), que visent tous les
+ * boutons « Réserver une démo » du site, les questions (blanc), puis l'appel
+ * final (bloc bleu nuit) et le pied de page. La réservation d'une démo n'existe
+ * que sur cette page. Ni tarifs ni blog ici : les offres ont leur page, le blog
+ * sert au référencement.
  * Le détail de chaque outil vit sur la page Fonctionnalités
  * (PageFonctionnalites.tsx).
  */
@@ -27,10 +29,11 @@ export function Sections() {
 
   return (
     <>
-      <ParDesPros />
       <Atouts />
+      <ParDesPros />
       <Demo />
       <Questions />
+      <AppelFinal demoIci />
     </>
   )
 }
