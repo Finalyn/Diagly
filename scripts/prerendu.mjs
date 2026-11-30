@@ -75,6 +75,7 @@ rmSync(SORTIE, { recursive: true, force: true })
 const LANGUES_RENDUES = m.LANGUES_OUVERTES ? m.LANGUES : ['fr']
 const traduites = new Set(m.LANGUES_OUVERTES ? m.PAGES_TRADUITES : [])
 const adresses = []
+let phrasesRendues = []
 m.ouvrirReleve()
 for (const langue of LANGUES_RENDUES) {
   for (const page of langue === 'fr' ? m.PAGES : m.PAGES_TRADUITES) {
@@ -92,13 +93,15 @@ for (const langue of LANGUES_RENDUES) {
     adresses.push({ chemin: tete.chemin, source: page.tete.chemin })
     if (langue === 'fr') console.log(`prérendu ${page.tete.chemin.padEnd(48)} ${Math.round(html.length / 1024)} Ko`)
   }
-  if (langue !== 'fr') console.log(`prérendu en « ${langue} » : ${m.PAGES_TRADUITES.length} pages`)
+  // Le relevé ne retient que le rendu en français : dans une autre langue, des textes déjà traduits repassent par la traduction.
+  if (langue === 'fr') phrasesRendues = m.fermerReleve()
+  else console.log(`prérendu en « ${langue} » : ${m.PAGES_TRADUITES.length} pages`)
 }
 
 // Les phrases à traduire : celles que le rendu a fait passer par la traduction, et celles
 // écrites dans le code (`tr('…')`), dont certaines ne s'affichent qu'en cours d'usage.
 // Le relevé est écrit dans node_modules/.cache/diagly-i18n/a-traduire.json, et le build dit ce qui manque à chaque langue.
-const releve = new Set(m.fermerReleve())
+const releve = new Set(phrasesRendues)
 const lireSources = (dossier) => {
   for (const nom of readdirSync(dossier, { withFileTypes: true })) {
     const chemin = join(dossier, nom.name)
