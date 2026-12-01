@@ -181,6 +181,10 @@ export const QUESTIONS: { q: string; r: string }[] = [
     r: `Vous payez au diagnostic, à l’unité, ou vous prenez l’abonnement ${PLUS.nom} : le prix du diagnostic y baisse avec le nombre de diagnostics que vous faites par mois. L’abonnement se souscrit pour un an et comprend une heure de formation la première année. À partir de ${SEUIL_DEVIS} diagnostics par mois, pour un parc immobilier ou plusieurs équipes, l’offre Entreprise est sur devis. Le détail est sur la page Offres, et la démo est offerte.`,
   },
   {
+    q: 'Comment commander Diagly ?',
+    r: 'Depuis la page Offres : vous choisissez l’offre, vous remplissez un court formulaire, et Finalyn confirme votre commande par e-mail, avec la facture et sa QR-facture. Aucun paiement en ligne. Vous pouvez créer votre compte tout de suite.',
+  },
+  {
     q: 'Puis-je voir Diagly avant d’acheter ?',
     r: 'Oui. Réservez une démo : nous vous montrons l’outil sur un bâtiment et répondons à vos questions. Elle est offerte.',
   },

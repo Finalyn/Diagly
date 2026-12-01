@@ -21,7 +21,7 @@ export const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visibl
  * gestion d'une démo) : depuis le site dans une autre langue, on y va par un
  * lien simple, hors du préfixe de langue que porte le routeur.
  */
-const horsLangue = (to: string) => prefixe() !== '' && /^\/(login|register|forgot-password|app|blog|demo)(?:[/?#]|$)/.test(to)
+const horsLangue = (to: string) => prefixe() !== '' && /^\/(login|register|forgot-password|app|blog|demo|commander)(?:[/?#]|$)/.test(to)
 
 const BOUTON = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-[15px] font-medium transition-colors'
 

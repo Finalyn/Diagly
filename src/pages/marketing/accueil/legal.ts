@@ -332,7 +332,7 @@ export const CGV: DocumentLegal = {
     {
       titre: 'Commande',
       blocs: [
-        'La commande se passe auprès de Finalyn, en général après une démo. Elle est conclue quand Finalyn la confirme par écrit.',
+        'La commande se passe en ligne, depuis la page Offres, ou directement auprès de Finalyn. Aucun paiement n’est demandé en ligne. Elle est conclue quand Finalyn la confirme par écrit.',
         'Une offre sur devis vous engage une fois le devis accepté par écrit.',
       ],
     },
@@ -346,7 +346,7 @@ export const CGV: DocumentLegal = {
     {
       titre: 'Facturation et paiement',
       blocs: [
-        'Les diagnostics à l’unité, l’abonnement et les diagnostics en plus de ceux qu’il comprend sont facturés par Finalyn, au rythme prévu à la commande. Les factures se règlent dans le délai qu’elles indiquent.',
+        'Les diagnostics à l’unité, l’abonnement et les diagnostics en plus de ceux qu’il comprend sont facturés par Finalyn, au rythme prévu à la commande. Les factures sont envoyées par e-mail, avec une QR-facture, et se règlent par virement dans le délai qu’elles indiquent.',
         'En cas de retard, nous vous envoyons un rappel. Sans règlement après ce rappel, l’accès au service peut être suspendu jusqu’au paiement.',
       ],
     },

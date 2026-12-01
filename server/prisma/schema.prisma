@@ -1199,3 +1199,37 @@ model DemoReservation {
   @@index([statut, debut])
   @@map("demo_reservations")
 }
+
+/// Une commande passée depuis la page Offres du site (routes/vitrine.ts, lib/tarifs.ts) :
+/// des diagnostics à l'unité, ou l'abonnement Pro. Aucun paiement en ligne : Finalyn
+/// la confirme par écrit et envoie la facture. Le suivi se fait à la main pour l'instant.
+model Commande {
+  id                    String   @id @default(cuid())
+  /// La référence donnée au client, « CMD-20261201-K7QX ».
+  reference             String   @unique @db.VarChar(24)
+  /// « UNITE » ou « PRO ».
+  offre                 String   @db.VarChar(10)
+  /// À l'unité : le nombre de diagnostics commandés. Pro : le nombre de diagnostics par mois.
+  quantite              Int
+  /// Le prix d'un diagnostic, en francs, au jour de la commande.
+  prixUnitaire          Int      @map("prix_unitaire")
+  societe               String   @db.VarChar(150)
+  adresse               String   @db.VarChar(200)
+  npa                   String   @db.VarChar(10)
+  localite              String   @db.VarChar(100)
+  nom                   String   @db.VarChar(120)
+  email                 String   @db.VarChar(200)
+  telephone             String?  @db.VarChar(40)
+  /// Une référence que le client veut voir sur sa facture.
+  referenceClient       String?  @map("reference_client") @db.VarChar(100)
+  message               String?  @db.Text
+  /// « RECUE », puis « CONFIRMEE » ou « ANNULEE ».
+  statut                String   @default("RECUE") @db.VarChar(12)
+  /// Quand le client a accepté les conditions de vente.
+  conditionsAccepteesLe DateTime @map("conditions_acceptees_le")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@index([createdAt])
+  @@map("commandes")
+}

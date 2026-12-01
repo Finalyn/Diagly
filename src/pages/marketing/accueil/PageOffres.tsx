@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { useAncre, useFinDuPrerendu } from './ancre'
 import { TETE_OFFRES } from '../seo'
 import { useTete } from '../tete'
-import { Apparition, Bouton, Conteneur } from './ui'
+import { Apparition, Bouton, Conteneur, FOCUS, LienSite } from './ui'
 import { typo } from './typo'
 import { CONTACT, ENGAGEMENT_MOIS, PLUS, PRIX_ABONNEMENT, PRIX_DIAGNOSTIC, SEUIL_DEVIS } from './contenu'
 import { Haut, Page } from './PageFonctionnalites'
@@ -56,7 +56,7 @@ const OFFRES: Offre[] = [
     accroche: 'Pour un diagnostic de temps en temps.',
     prix: { montant: francsFr(PRIX_DIAGNOSTIC), unite: 'par diagnostic' },
     points: ['Un diagnostic complet, rapport compris', 'Métrés par l’IA, relevé et chiffrage', 'Sans abonnement'],
-    action: { libelle: 'Réserver une démo', href: '/#demo' },
+    action: { libelle: 'Commander', href: '/commander?offre=unite' },
   },
   {
     nom: PLUS.nom,
@@ -70,7 +70,8 @@ const OFFRES: Offre[] = [
       'Une heure de formation la première année',
     ],
     recommandee: true,
-    action: { libelle: 'Réserver une démo', href: '/#demo' },
+    // CarteOffre ajoute le nombre de diagnostics par mois choisi au curseur.
+    action: { libelle: 'Commander', href: '/commander?offre=pro' },
   },
   {
     nom: 'Entreprise',
@@ -236,8 +237,12 @@ function CarteOffre({ offre: o }: { offre: Offre }) {
   const id = useId()
   const surDevis = !!o.degressif && nombre >= SEUIL_DEVIS
   const prix = PRIX_ABONNEMENT[Math.min(nombre, PRIX_ABONNEMENT.length) - 1]
-  const action = surDevis ? { libelle: 'Demander un devis', href: CONTACT } : o.action
-  const versLaDemo = !action.href.startsWith('mailto:')
+  // La commande se passe en ligne (/commander), sans paiement : la facture suit. L'abonnement part avec
+  // le volume choisi au curseur ; au seuil du devis, on écrit. La démo reste proposée, sous le bouton.
+  const action = surDevis
+    ? { libelle: 'Demander un devis', href: CONTACT }
+    : o.degressif ? { ...o.action, href: `${o.action.href}&n=${nombre}` } : o.action
+  const commande = !action.href.startsWith('mailto:')
   return (
     <article className={cn('flex w-full flex-col rounded-[20px] bg-white p-6 sm:p-7', o.recommandee ? 'shadow-[0_0_0_2px_#0167EA]' : 'shadow-[0_0_0_1px_rgba(11,31,68,0.06)]')}>
       <div className="flex items-baseline justify-between gap-3">
@@ -299,10 +304,13 @@ function CarteOffre({ offre: o }: { offre: Offre }) {
       </ul>
 
       <div className="mt-7">
-        {/* La réservation se fait sur l'accueil : le bouton y mène. */}
-        {versLaDemo
+        {commande
           ? <Bouton to={action.href} className="w-full">{tr(action.libelle)}</Bouton>
           : <Bouton href={action.href} variante="contour" className="w-full">{tr(action.libelle)}</Bouton>}
+        {/* La démo, en second : elle se réserve sur l'accueil. */}
+        <p className={cn('mt-3 text-center text-[14px]', !commande && 'invisible')}>
+          <LienSite to="/#demo" className={cn('rounded-sm font-medium text-[#0167EA] hover:text-[#0154c4]', FOCUS)}>{tr('ou réserver une démo')}</LienSite>
+        </p>
       </div>
     </article>
   )

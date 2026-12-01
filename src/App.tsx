@@ -26,7 +26,6 @@ const PageInstallation = lazy(() => named(import('@/pages/InstallerLApp'), 'Page
 const ForgotPassword = lazy(() => named(import('@/pages/auth/ForgotPassword'), 'ForgotPassword'))
 const ResetPassword = lazy(() => named(import('@/pages/auth/ResetPassword'), 'ResetPassword'))
 const Onboarding = lazy(() => named(import('@/pages/auth/Onboarding'), 'Onboarding'))
-const Payment = lazy(() => named(import('@/pages/auth/Payment'), 'Payment'))
 const Dashboard = lazy(() => named(import('@/pages/app/Dashboard'), 'Dashboard'))
 const ProjectsList = lazy(() => named(import('@/pages/app/ProjectsList'), 'ProjectsList'))
 const ProjectNew = lazy(() => named(import('@/pages/app/ProjectNew'), 'ProjectNew'))
@@ -89,6 +88,7 @@ const SupportArticle = lazy(() => named(import('@/pages/app/SupportArticle'), 'S
 const SupportTutoriel = lazy(() => named(import('@/pages/app/SupportTutoriel'), 'SupportTutoriel'))
 const PublicReport = lazy(() => named(import('@/pages/PublicReport'), 'PublicReport'))
 const GererDemo = lazy(() => named(import('@/pages/GererDemo'), 'GererDemo'))
+const Commander = lazy(() => named(import('@/pages/Commander'), 'Commander'))
 const DashboardPreview = lazy(() => named(import('@/pages/DashboardPreview'), 'DashboardPreview'))
 
 // Arrivée : liste des diagnostics sur mobile (app épurée), tableau de bord sur desktop.
@@ -154,6 +154,7 @@ function App() {
 
           {/* Une démo réservée sur la vitrine : le lien de l'e-mail, pour la déplacer ou l'annuler */}
           <Route path="/demo/:jeton" element={<GererDemo />} />
+          <Route path="/commander" element={estAppNative ? <Navigate to="/app" replace /> : <Commander />} />
 
           {/* Vitrine design (mockup, sans auth) */}
           <Route path="/preview" element={<DashboardPreview />} />
@@ -166,7 +167,6 @@ function App() {
           <Route path="/oauth-callback" element={<OAuthCallback />} />
           <Route path="/register" element={<GardeAppareil><Register /></GardeAppareil>} />
           {/* Pas de paiement dans l'app : l'App Store l'interdit hors de ses achats intégrés. */}
-          <Route path="/register/payment" element={estAppNative ? <Navigate to="/app" replace /> : <GardeAppareil><Payment /></GardeAppareil>} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password/:token" element={<ResetPassword />} />
           <Route path="/onboarding" element={<GardeAppareil><Onboarding /></GardeAppareil>} />

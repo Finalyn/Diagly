@@ -372,6 +372,17 @@ export const api = {
       request<{ ok: boolean }>(`/api/vitrine/demo/reservation/${encodeURIComponent(jeton)}/annuler`, { method: 'POST', body: { motif }, withAuth: false }),
   },
 
+  // La commande passée sur la page Offres (aucun compte, aucun paiement en ligne : la facture suit).
+  commande: {
+    passer: (body: {
+      offre: 'UNITE' | 'PRO'; quantite: number
+      societe: string; adresse: string; npa: string; localite: string
+      nom: string; email: string; telephone?: string; referenceClient?: string; message?: string
+      conditions: true; site?: string
+    }) =>
+      request<{ ok: boolean; reference?: string; prixUnitaire?: number; mail?: boolean }>('/api/vitrine/commande', { method: 'POST', body, withAuth: false }),
+  },
+
   // Rapport public en lecture seule (aucune auth requise).
   share: {
     get: (token: string) =>

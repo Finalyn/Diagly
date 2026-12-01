@@ -15,7 +15,8 @@ export function Register() {
 
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
-  const [email, setEmail] = useState('')
+  // Venu d'une commande passée sur le site (/commander), l'e-mail est déjà rempli.
+  const [email, setEmail] = useState(() => new URLSearchParams(window.location.search).get('email') ?? '')
   const [companyName, setCompanyName] = useState('')
   const [role, setRole] = useState('DT')
   const [password, setPassword] = useState('')

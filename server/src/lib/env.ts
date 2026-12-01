@@ -31,6 +31,8 @@ const schema = z.object({
   // Qui reçoit les réservations, les déplacements et les annulations.
   DEMO_HOTE_EMAIL: z.string().email().default("contact@diagly.ch"),
   DEMO_HOTE_NOM: z.string().default("L’équipe Diagly"),
+  // Qui reçoit les commandes passées sur la page Offres (et à qui répond le client).
+  COMMANDES_EMAIL: z.string().email().default("contact@diagly.ch"),
   // Le lien de visioconférence des démos, s'il est fixe. Absent : les e-mails
   // annoncent que le lien suit avant le rendez-vous.
   DEMO_VISIO_URL: z.string().url().optional(),

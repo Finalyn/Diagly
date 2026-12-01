@@ -57,7 +57,7 @@ function echapper(t: string): string {
 
 // ---------------------------------------------------------------- gabarit
 
-interface Contenu {
+export interface Contenu {
   /** Le petit mot au-dessus du titre. */
   surtitre: string;
   titre: string;
@@ -73,7 +73,7 @@ interface Contenu {
   pied: string;
 }
 
-function gabaritDemo(c: Contenu): string {
+export function gabaritDemo(c: Contenu): string {
   const p = (html: string) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:${ENCRE}">${html}</p>`;
   const petit = (html: string) => `<p style="margin:0 0 8px;font-size:13px;line-height:1.55;color:${GRIS}">${html}</p>`;
   const fond = c.annule ? "#fdf2f2" : "#f4f7fd";
@@ -112,7 +112,7 @@ ${c.apres?.length ? `<div style="margin-top:22px;padding-top:16px;border-top:1px
 }
 
 /** Le même message, en texte brut, pour les messageries qui n'affichent pas le HTML. */
-function texte(c: Contenu, lignesEnPlus: string[] = []): string {
+export function texte(c: Contenu, lignesEnPlus: string[] = []): string {
   const nu = (h: string) => h.replace(/<br\s*\/?>/g, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
   return [
     nu(c.titre),
