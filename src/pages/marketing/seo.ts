@@ -188,7 +188,7 @@ export function teteArticle(a: Article): Tete {
       ORGANISATION,
       {
         '@type': 'BlogPosting', '@id': `${url}#article`, mainEntityOfPage: url, url, headline: a.titre, description: a.description,
-        abstract: a.enBref, inLanguage: 'fr-CH', datePublished: a.date, dateModified: a.date, image: `${SITE}/og-diagly.jpg`,
+        abstract: a.enBref, inLanguage: 'fr-CH', datePublished: a.date, dateModified: a.date, image: `${SITE}/blog/${a.image.nom}-1024.webp`,
         author: { '@id': `${SITE}/#organisation` }, publisher: { '@id': `${SITE}/#organisation` }, about: a.sujet,
       },
       filDAriane([['Accueil', '/'], ['Blog', '/blog'], [a.titre, `/blog/${a.slug}`]]),

@@ -6,8 +6,9 @@
  * vivent ici, en un seul endroit, et les sections les lisent. Le modèle du
  * 20 octobre 2026 : le diagnostic à l'unité, deux abonnements qui comprennent
  * des diagnostics chaque mois et facturent les suivants moins cher, et une
- * offre Entreprise sur devis. La démo est offerte ; depuis le 30 novembre 2026,
- * le premier diagnostic aussi (PREMIER_DIAGNOSTIC_OFFERT).
+ * offre Entreprise sur devis. La démo est offerte, et elle seule : le premier
+ * diagnostic offert, annoncé un jour (30 novembre 2026), a été retiré le lendemain
+ * à la demande de Jack. Ne pas le réécrire.
  *
  * Depuis le 4 novembre 2026, les tarifs ne sont plus sur le site : ni section
  * sur l'accueil, ni montant dans la FAQ ou les données pour les moteurs. Le
@@ -34,6 +35,7 @@ export interface OutilNav {
 export const OUTILS_NAV: OutilNav[] = [
   { href: cheminFonction('demarrer'), label: 'Création du dossier', detail: 'Plans, adresse ou document' },
   { href: cheminFonction('metres'), label: 'Métrés par l’IA', detail: 'Vos plans, lus et mesurés' },
+  { href: cheminFonction('quantites'), label: 'Plan et tableau', detail: 'Les quantités, étage par étage' },
   { href: cheminFonction('visite'), label: 'Organisation de la visite', detail: 'Contacts, rendez-vous, e-mails prêts' },
   { href: cheminFonction('releve'), label: 'Relevé guidé', detail: 'Le tour du bâtiment en 7 étapes' },
   { href: cheminFonction('base'), label: 'Base de prix CFC', detail: 'Vos prix, par ouvrage et par état' },
@@ -41,7 +43,6 @@ export const OUTILS_NAV: OutilNav[] = [
   { href: cheminFonction('variantes'), label: 'Variantes de rénovation', detail: 'Plusieurs solutions, leur écart' },
   { href: cheminFonction('energie'), label: 'Estimation énergétique', detail: 'Une étiquette indicative, de A à G' },
   { href: cheminFonction('rapports'), label: 'Rapports', detail: 'À l’en-tête de votre bureau' },
-  { href: cheminFonction('entrees'), label: 'Plusieurs entrées', detail: 'Un immeuble, un seul relevé' },
   { href: cheminFonction('assistant'), label: 'Assistant Diagly', detail: 'Vos dossiers, en questions' },
   { href: cheminFonction('prestataires'), label: 'Prestataires', detail: 'À qui confier la suite' },
   { href: cheminFonction('integrations'), label: 'Exports et intégrations', detail: 'Excel, API et webhooks' },
@@ -110,13 +111,6 @@ export const SEUIL_DEVIS = PRIX_ABONNEMENT.length + 1
 
 /** La durée d'engagement d'un abonnement, en mois : il se souscrit pour un an. */
 export const ENGAGEMENT_MOIS = 12
-
-/**
- * L'offre de bienvenue, annoncée dans la section de réservation d'une démo :
- * le premier diagnostic est offert (demande du 30 novembre 2026 ; jusque-là,
- * seule la démo l'était). Mettre faux pour revenir à « la démo est offerte ».
- */
-export const PREMIER_DIAGNOSTIC_OFFERT = true
 
 export const CONTACT = 'mailto:contact@diagly.ch'
 

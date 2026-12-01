@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Loader2, CalendarCheck, X } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { CONTACT, PREMIER_DIAGNOSTIC_OFFERT } from '../contenu'
+import { CONTACT } from '../contenu'
 import { Apparition, Conteneur, FOCUS } from '../ui'
 import { typo } from '../typo'
 import { CalendrierDemo } from '../CalendrierDemo'
@@ -109,7 +109,7 @@ export function Demo() {
           <div className="px-6 pb-2 pt-10 sm:px-10 sm:pt-14 lg:pb-14">
             <h2 id="titre-demo" className="text-[clamp(1.625rem,3vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.035em]">
               <span className="block">{tr('Réservez une démo.')}</span>
-              <span className="block text-white/75">{typo(PREMIER_DIAGNOSTIC_OFFERT ? 'Le premier diagnostic est offert.' : 'Elle est offerte.')}</span>
+              <span className="block text-white/75">{typo('Elle est offerte.')}</span>
             </h2>
             <p className="mt-4 max-w-[30rem] text-pretty text-[16.5px] leading-[1.6] text-white/80">
               {typo('Nous vous montrons Diagly sur un bâtiment et répondons à vos questions.')}

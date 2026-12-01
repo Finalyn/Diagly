@@ -11,7 +11,7 @@
  * durées de conservation des sauvegardes et des réservations de démo, les
  * modalités de facturation (prix hors taxe ou toutes taxes comprises, rythme
  * de facturation, délai de paiement), ce que devient un abonnement à son terme
- * (renouvellement ou non), les conditions du premier diagnostic offert, et le
+ * (renouvellement ou non), et le
  * droit d'usage commercial des images générées (l'offre gratuite de Magnific
  * ne le donne pas : passer à une offre payante ou changer d'images).
  *
@@ -30,7 +30,7 @@ export interface DocumentLegal {
 }
 
 /** La date de la dernière mise à jour des trois documents. */
-export const MISE_A_JOUR = '30 novembre 2026'
+export const MISE_A_JOUR = '1er décembre 2026'
 
 const EDITEUR = 'Finalyn (société en cours de constitution), à Rolle, canton de Vaud, Suisse'
 const EMAIL = 'contact@diagly.ch'
@@ -83,6 +83,7 @@ export const MENTIONS: DocumentLegal = {
           'Cartes de l’application : fond de carte © CARTO, données © les contributeurs d’OpenStreetMap.',
           'Adresses et données des bâtiments : services de la Confédération suisse (geo.admin.ch, Office fédéral de topographie swisstopo, registres fédéraux).',
           'Images : les captures de l’application sont réelles, prises sur un dossier d’exemple. Les images d’immeubles sont des illustrations générées par intelligence artificielle, avec Magnific.',
+          'Photos du blog : images du domaine public (licence CC0), issues de rawpixel et de StockSnap.',
         ],
       ],
     },
@@ -356,9 +357,9 @@ export const CGV: DocumentLegal = {
       ],
     },
     {
-      titre: 'Démo et premier diagnostic',
+      titre: 'Démo',
       blocs: [
-        'La démo est offerte et ne vous engage à rien. Lorsque l’offre le prévoit, le premier diagnostic est offert, aux conditions indiquées à la commande.',
+        'La démo est offerte et ne vous engage à rien.',
       ],
     },
     {

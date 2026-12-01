@@ -23,7 +23,7 @@ export interface Fonction {
   /** Deux lignes : ce que fait l'outil. */
   texte: string
   /** Trois points à retenir, cochés. */
-  coches?: string[]
+  coches: string[]
   /** Le détail : quelques points, un titre court et une ou deux phrases. */
   details: { titre: string; texte: string }[]
 }
@@ -90,23 +90,14 @@ const LISTE: Fonction[] = [
     nom: 'Organisation de la visite',
     titre: 'La visite se prépare dans le dossier.',
     texte: 'Les interlocuteurs du bâtiment, le rendez-vous qui part dans le calendrier, les documents, les accès et le matériel à prévoir, et les e-mails de chaque étape, déjà rédigés.',
+    coches: ['Cinq étapes, des interlocuteurs à la visite', 'Un e-mail pré-rempli à chaque étape', 'Le rendez-vous dans votre calendrier'],
     details: [
-      { titre: 'Les interlocuteurs', texte: 'Les interlocuteurs du bâtiment sont réunis dans le dossier.' },
-      { titre: 'Le rendez-vous', texte: 'Le rendez-vous part dans le calendrier.' },
-      { titre: 'Ce qu’il faut prévoir', texte: 'Les documents, les accès et le matériel à prévoir sont listés avant la visite.' },
-      { titre: 'Les e-mails', texte: 'Les e-mails de chaque étape sont déjà rédigés.' },
-    ],
-  },
-  {
-    id: 'entrees',
-    slug: 'plusieurs-entrees',
-    nom: 'Plusieurs entrées',
-    titre: 'Un immeuble, plusieurs entrées, un seul relevé.',
-    texte: 'Les adresses d’un même immeuble deviennent les entrées d’un seul dossier, relevé une fois. Seule l’entrée qui diffère reçoit son exception.',
-    details: [
-      { titre: 'Un seul dossier', texte: 'Les adresses d’un même immeuble deviennent les entrées d’un seul dossier.' },
-      { titre: 'Relevé une fois', texte: 'Ce qui est commun aux entrées se relève une seule fois.' },
-      { titre: 'L’exception, là où elle est', texte: 'Seule l’entrée qui diffère reçoit son exception.' },
+      { titre: 'Cinq étapes, dans l’ordre', texte: 'Interlocuteurs, prise de contact, rendez-vous, occupants prévenus, visite : la page montre où vous en êtes.' },
+      { titre: 'Les interlocuteurs', texte: 'Gérance, propriétaire, concierge, locataire, entreprise : les personnes à qui écrire pour ce bâtiment sont réunies dans le dossier, avec leur e-mail et leur téléphone.' },
+      { titre: 'Le rendez-vous', texte: 'La date, l’heure, la durée, le lieu et qui ouvre les locaux. Il s’inscrit dans votre calendrier, avec un rappel, et devient la date de visite du diagnostic.' },
+      { titre: 'Un e-mail par étape', texte: 'Demande de visite, proposition de créneaux, demande de documents, confirmation, avis aux locataires, rappel, remerciements : chaque e-mail est pré-rempli avec le dossier. Vous le relisez et l’ajustez avant de l’envoyer.' },
+      { titre: 'Ce qu’il faut prévoir', texte: 'Trois listes à cocher : les documents à obtenir de la gérance ou du propriétaire, les locaux à rendre accessibles, le matériel à emporter. Les documents non reçus sont rappelés dans les e-mails.' },
+      { titre: 'L’historique', texte: 'Tout ce qui est parti pour ce dossier reste dans son historique.' },
     ],
   },
   {
@@ -142,10 +133,13 @@ const LISTE: Fonction[] = [
     nom: 'Photos du dossier',
     titre: 'Toutes les photos du relevé, au même endroit.',
     texte: 'Toutes les photos du relevé réunies au même endroit. Vous choisissez celle de la page de garde, et l’ensemble se télécharge en une archive.',
+    coches: ['Rangées par ouvrage, avec son état', 'Un signet pour la page de garde', 'Toutes les photos en une archive ZIP'],
     details: [
-      { titre: 'Réunies', texte: 'Toutes les photos du relevé sont réunies au même endroit.' },
-      { titre: 'La page de garde', texte: 'Vous choisissez la photo de la page de garde.' },
-      { titre: 'En une archive', texte: 'L’ensemble se télécharge en une archive.' },
+      { titre: 'Rangées par ouvrage', texte: 'Chaque photo est rangée sous l’ouvrage qu’elle montre, avec son code CFC et l’état constaté.' },
+      { titre: 'La page de garde', texte: 'Le signet d’une photo la met en page de garde des rapports.' },
+      { titre: 'En grand', texte: 'Une photo s’ouvre en grand, et vous passez de l’une à l’autre.' },
+      { titre: 'En une archive', texte: 'Depuis les rapports, toutes les photos du dossier se téléchargent en une archive ZIP.' },
+      { titre: 'Le rapport photo', texte: 'Les photos font aussi un document à part : le rapport photo.' },
     ],
   },
   {
@@ -181,6 +175,7 @@ const LISTE: Fonction[] = [
     nom: 'Variantes de rénovation',
     titre: 'Plusieurs solutions, comparées au diagnostic.',
     texte: 'Isoler par l’intérieur plutôt que par l’extérieur, changer de chauffage : chaque variante repart du diagnostic, avec son montant et son écart. Un ouvrage corrigé une fois l’est partout.',
+    coches: ['Chaque variante repart du diagnostic', 'Son total et son écart avec le diagnostic', 'À jour dès que le diagnostic change'],
     details: [
       { titre: 'Elle repart du diagnostic', texte: 'Une variante reprend tout le diagnostic et ne change que ce que vous désignez : l’ouvrage remplacé sort du total, la solution retenue prend sa place.' },
       { titre: 'L’écart, ligne par ligne', texte: 'Pour chaque arbitrage : ce qu’on remplace, ce qu’on retient, son montant et son écart. Un tableau compare les travaux, le total et l’écart de chaque scénario avec le diagnostic de base.' },
@@ -193,10 +188,13 @@ const LISTE: Fonction[] = [
     nom: 'Estimation énergétique',
     titre: 'Une étiquette indicative, avant et après travaux.',
     texte: 'Une étiquette indicative de A à G, estimée à partir du relevé, avant et après travaux. Ce n’est pas un certificat énergétique : seul un expert certifié en délivre un.',
+    coches: ['De A à G, aujourd’hui et après travaux', 'Les mesures proposées d’après le relevé', 'Le gain estimé, en kWh par an'],
     details: [
-      { titre: 'À partir du relevé', texte: 'L’état énergétique de la toiture, des façades, des fenêtres, de la dalle sur sous-sol et de la ventilation est repris du diagnostic.' },
+      { titre: 'À partir du relevé', texte: 'L’état énergétique de la toiture, des façades, des fenêtres, de la dalle sur sous-sol, de la ventilation et de la production de chaleur est repris du diagnostic.' },
       { titre: 'Les données du bâtiment', texte: 'L’année de construction, la catégorie, la surface de référence énergétique, l’agent énergétique du chauffage, l’eau chaude et le photovoltaïque installé.' },
-      { titre: 'Une estimation, pas un certificat', texte: 'L’étiquette est indicative. Seul un expert certifié délivre un certificat énergétique ; si le bâtiment en a un, vous l’importez.' },
+      { titre: 'Les mesures proposées', texte: 'Isoler la toiture, les façades ou les fenêtres, remplacer la production de chaleur, poser du photovoltaïque : les mesures que le diagnostic justifie sont cochées d’office. Le résultat se recalcule à chaque changement.' },
+      { titre: 'Aujourd’hui et après travaux', texte: 'Deux étiquettes, l’enveloppe et le global, chacune aujourd’hui et après travaux, avec le gain estimé et les kWh économisés par an. Le calcul s’affiche en détail.' },
+      { titre: 'Une estimation, pas un certificat', texte: 'L’étiquette est indicative. Seul un expert certifié délivre un certificat énergétique ; si le bâtiment en a un, vous l’importez, et ses valeurs remplacent l’estimation.' },
     ],
   },
   {
@@ -219,9 +217,14 @@ const LISTE: Fonction[] = [
     nom: 'Prestataires',
     titre: 'À qui confier la suite.',
     texte: 'Un annuaire pour confier la suite : architectes, experts en certificat énergétique, entreprises générales. Vous les contactez depuis le dossier, avec son résumé si vous le souhaitez.',
+    coches: ['Un annuaire tenu et vérifié par Diagly', 'La demande part avec le dossier, si vous le voulez', 'Vos demandes suivies au même endroit'],
     details: [
       { titre: 'Un annuaire tenu par Diagly', texte: 'Architectes, experts en certificat énergétique, entreprises générales : chaque partenaire est ajouté par l’équipe Diagly, après vérification.' },
-      { titre: 'Depuis le dossier', texte: 'Vous contactez un prestataire depuis le dossier. Votre demande lui arrive par e-mail, avec le résumé du bâtiment et le lien du rapport si vous les joignez.' },
+      { titre: 'Par besoin', texte: 'Un certificat énergétique, un projet de rénovation, des offres pour les travaux, des images du projet, un autre spécialiste : vous cherchez par ce qu’il vous faut.' },
+      { titre: 'Ce que reçoit le prestataire', texte: 'Votre demande lui arrive par e-mail. Si vous le souhaitez, elle porte le résumé du bâtiment (adresse, type, année, éléments relevés, priorités, coût estimé) et le rapport en lecture seule.' },
+      { titre: 'Vos demandes, suivies', texte: 'Chaque demande reste dans « Mes demandes », pour en suivre l’issue. La réponse du prestataire arrive directement dans votre messagerie.' },
+      { titre: 'Des certifications contrôlées', texte: 'Une certification marquée d’un écusson a été contrôlée auprès de l’organisme qui la délivre.' },
+      { titre: 'Des outils aussi', texte: 'Des services en ligne qui prolongent Diagly, avec une offre réservée à ses utilisateurs.' },
     ],
   },
   {
@@ -243,10 +246,14 @@ const LISTE: Fonction[] = [
     nom: 'Exports et intégrations',
     titre: 'Vos données sortent, et se branchent.',
     texte: 'Les données d’un diagnostic en Excel, CSV ou JSON, une API en lecture et des webhooks pour relier Diagly aux outils du bureau.',
+    coches: ['Excel, CSV, JSON et PDF', 'Une API en lecture seule, documentée', 'Des webhooks signés et un serveur MCP'],
     details: [
       { titre: 'Les exports', texte: 'Les données d’un diagnostic sortent en Excel, CSV ou JSON, les métrés en Excel, les rapports en PDF.' },
-      { titre: 'Une API en lecture', texte: 'Vos propres outils lisent les dossiers par l’API.' },
-      { titre: 'Des webhooks', texte: 'Des webhooks relient Diagly aux outils du bureau.' },
+      { titre: 'Une API en lecture', texte: 'Diagnostics, bâtiments, portefeuille : vos outils lisent les dossiers de votre compte par une API REST, décrite en OpenAPI. Toutes les routes sont en lecture seule.' },
+      { titre: 'Une clé par outil', texte: 'Vous créez une clé par outil : vous coupez l’accès d’un partenaire sans toucher aux autres.' },
+      { titre: 'Des webhooks', texte: 'Diagnostic finalisé, rapport généré, élément modifié, plan de travaux mis à jour : vos systèmes sont prévenus dès que l’événement se produit, par une requête signée.' },
+      { titre: 'Votre assistant IA', texte: 'Par le serveur MCP, votre propre assistant IA interroge vos diagnostics : « Budget fenêtres en 2028 », « Bâtiments en priorité I ».' },
+      { titre: 'L’EGID comme repère', texte: 'Les bâtiments sortent avec leur identifiant fédéral EGID, pour les retrouver dans votre ERP ou votre logiciel de gérance.' },
     ],
   },
   {
@@ -255,10 +262,13 @@ const LISTE: Fonction[] = [
     nom: 'Le bureau au complet',
     titre: 'Tout le bureau sur les mêmes dossiers.',
     texte: 'Chaque membre du bureau a son accès et ses droits. Tous travaillent sur les mêmes dossiers et la même base de prix.',
+    coches: ['Un accès par personne', 'Quatre rôles, du propriétaire à la lecture seule', 'Une seule base de prix pour tout le bureau'],
     details: [
-      { titre: 'Un accès par personne', texte: 'Chaque membre du bureau a son accès et ses droits.' },
-      { titre: 'Les mêmes dossiers', texte: 'Tous travaillent sur les mêmes dossiers.' },
-      { titre: 'La même base de prix', texte: 'La base de prix est celle du bureau, commune à tous.' },
+      { titre: 'Une équipe, les mêmes dossiers', texte: 'Vous créez l’équipe de votre bureau : vos diagnostics deviennent ceux de l’organisation, et tous travaillent sur les mêmes dossiers.' },
+      { titre: 'Des invitations par e-mail', texte: 'Chaque personne invitée rejoint l’équipe avec le rôle choisi. Un rôle se change ensuite depuis la liste des membres.' },
+      { titre: 'Quatre rôles', texte: 'Propriétaire, administrateur, membre, lecture seule. Un membre crée et modifie les diagnostics ; la lecture seule consulte les diagnostics et les rapports, sans rien modifier.' },
+      { titre: 'La base de prix protégée', texte: 'La base de prix est commune au bureau. Seuls le propriétaire et les administrateurs la modifient, et chaque modification garde son auteur.' },
+      { titre: 'Des droits tenus par le serveur', texte: 'Ces règles sont appliquées par le serveur, pas seulement par l’affichage : un bouton masqué ne suffit pas à protéger une donnée.' },
     ],
   },
   {
@@ -298,7 +308,7 @@ const parId = (id: string): Fonction => {
 }
 
 export const GROUPES: Groupe[] = [
-  { id: 'batiment', nom: 'Bâtiment', texte: 'Le dossier du bâtiment : le créer, préparer la visite, décrire l’immeuble.', fonctions: ['demarrer', 'visite', 'entrees', 'energie'].map(parId) },
+  { id: 'batiment', nom: 'Bâtiment', texte: 'Le dossier du bâtiment : le créer, préparer la visite, décrire l’immeuble.', fonctions: ['demarrer', 'visite', 'energie'].map(parId) },
   { id: 'metres', nom: 'Métrés', texte: 'Les quantités tirées des plans, validées par vous.', fonctions: ['metres', 'quantites', 'presentation'].map(parId) },
   { id: 'releve', nom: 'Relevé', texte: 'L’état de chaque ouvrage, constaté sur place.', fonctions: ['releve', 'hors-ligne'].map(parId) },
   { id: 'analyse', nom: 'Analyse', texte: 'Le coût des travaux, par code CFC.', fonctions: ['base', 'chiffrage', 'variantes'].map(parId) },

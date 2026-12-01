@@ -1,4 +1,6 @@
 import { MENTION_CECB } from '@/lib/marque-cecb'
+import { SUITE } from './articles-suite'
+import { LOIS } from './articles-lois'
 
 /**
  * Les articles du blog de diagly.ch.
@@ -14,6 +16,17 @@ import { MENTION_CECB } from '@/lib/marque-cecb'
  * décrit ce que fait l'application aujourd'hui, et les chiffres mesurés le
  * disent. Les articles sont rendus en HTML au moment du build
  * (scripts/prerendu.mjs) et repris dans llms-full.txt.
+ *
+ * LES PHOTOS (1er décembre 2026, demandées « libres de droits » par Jack) sont
+ * du domaine public, sous licence CC0 : usage commercial permis, sans crédit
+ * obligatoire. Trouvées par l'API ouverte d'Openverse, limitée aux licences
+ * CC0 et domaine public :
+ * - zurich-toits : rawpixel.com/image/6045255
+ * - chiffrage : stocksnap.io/photo/calculator-calendar-RFVHCUGML3 (Tevarak)
+ * - plan-etage : rawpixel.com/image/5913068
+ * - toit-solaire : rawpixel.com/image/3339452
+ * - table-a-dessin : stocksnap.io/photo/blueprint-plan-M7MP0ATTWL (MichaelGaida)
+ * Pour en changer : même licence, et noter ici d'où vient la photo.
  */
 
 export interface Bloc {
@@ -25,6 +38,10 @@ export interface Bloc {
   ordonnee?: boolean
 }
 
+/** Les thèmes du blog, dans l'ordre des boutons de tri de la liste. */
+export const THEMES = ['Lois', 'Diagnostic', 'Chiffrage', 'Métrés', 'Énergie', 'Planification', 'Terrain'] as const
+export type Theme = (typeof THEMES)[number]
+
 export interface Article {
   slug: string
   titre: string
@@ -33,19 +50,30 @@ export interface Article {
   enBref: string
   /** Date de publication, AAAA-MM-JJ. */
   date: string
+  /** Pour un article de loi : la date à laquelle ses sources officielles ont été relues, AAAA-MM-JJ. */
+  verifie?: string
+  /** Les pages officielles d'où viennent les faits, affichées en bas de l'article. */
+  sources?: { libelle: string; url: string }[]
   /** Minutes de lecture, arrondies. */
   lecture: number
   /** Le mot-clé principal, pour le classement et les liens entre articles. */
   sujet: string
+  /** Son thème : le tri de la liste, et le choix des articles proposés en fin de lecture. */
+  theme: Theme
   blocs: Bloc[]
   faq?: { q: string; r: string }[]
   /** Une mention légale en pied d'article (marque déposée). */
   mention?: string
   /** La fonctionnalité de Diagly liée, sur la page Fonctionnalités. */
   lien: { libelle: string; ancre: string }
+  /**
+   * Sa photo : le nom du fichier dans public/blog/ (<nom>-1024.webp et
+   * <nom>-640.webp, en 16:10) et ce qu'elle montre.
+   */
+  image: { nom: string; alt: string }
 }
 
-export const ARTICLES: Article[] = [
+const PREMIERS: Article[] = [
   {
     slug: 'diagnostic-batiment-suisse-guide',
     titre: 'Diagnostic de bâtiment en Suisse : le guide pas à pas',
@@ -54,6 +82,7 @@ export const ARTICLES: Article[] = [
     date: '2026-10-19',
     lecture: 6,
     sujet: 'Diagnostic de bâtiment',
+    theme: 'Diagnostic',
     blocs: [
       {
         titre: 'À quoi sert un diagnostic de bâtiment ?',
@@ -110,6 +139,7 @@ export const ARTICLES: Article[] = [
       { q: 'Qui réalise un diagnostic de bâtiment ?', r: 'Le plus souvent un architecte, un bureau d’ingénieurs ou un expert en bâtiment, mandaté par le propriétaire, la régie ou la PPE.' },
     ],
     lien: { libelle: 'Le relevé sur place dans Diagly', ancre: 'releve' },
+    image: { nom: 'zurich-toits', alt: 'Les toits et les clochers de la vieille ville de Zurich, vus d’en haut.' },
   },
   {
     slug: 'codes-cfc-chiffrer-renovation',
@@ -119,6 +149,7 @@ export const ARTICLES: Article[] = [
     date: '2026-10-19',
     lecture: 6,
     sujet: 'Codes CFC',
+    theme: 'Chiffrage',
     blocs: [
       {
         titre: 'Qu’est-ce que le CFC ?',
@@ -182,6 +213,7 @@ export const ARTICLES: Article[] = [
       { q: 'Faut-il chiffrer jusqu’au quatrième niveau ?', r: 'Pour un diagnostic, le niveau à trois chiffres suffit en général à la lecture du devis ; le détail sert à décrire précisément un travail.' },
     ],
     lien: { libelle: 'La base de données CFC de Diagly', ancre: 'base' },
+    image: { nom: 'chiffrage', alt: 'Une personne note des montants dans un carnet, une calculatrice sous la main.' },
   },
   {
     slug: 'sia-416-surfaces-sp-sn-sc',
@@ -191,6 +223,7 @@ export const ARTICLES: Article[] = [
     date: '2026-10-19',
     lecture: 5,
     sujet: 'SIA 416',
+    theme: 'Métrés',
     blocs: [
       {
         titre: 'Pourquoi une norme pour les surfaces ?',
@@ -235,6 +268,7 @@ export const ARTICLES: Article[] = [
       { q: 'La SRE du CECB® est-elle une surface SIA 416 ?', r: 'Non. La surface de référence énergétique (SRE), utilisée pour le certificat énergétique, suit ses propres règles (norme SIA 380). Elle ne se confond pas avec la surface de plancher.' },
     ],
     lien: { libelle: 'Les métrés et les surfaces dans Diagly', ancre: 'quantites' },
+    image: { nom: 'plan-etage', alt: 'Un plan d’étage coté, une règle graduée et un stylo posés dessus.' },
   },
   {
     slug: 'cecb-certificat-energetique-diagnostic',
@@ -244,6 +278,7 @@ export const ARTICLES: Article[] = [
     date: '2026-10-19',
     lecture: 5,
     sujet: 'Certificat énergétique',
+    theme: 'Énergie',
     blocs: [
       {
         titre: 'Le CECB® en quelques mots',
@@ -291,6 +326,7 @@ export const ARTICLES: Article[] = [
     ],
     mention: MENTION_CECB,
     lien: { libelle: 'Démarrer un dossier depuis un certificat dans Diagly', ancre: 'demarrer' },
+    image: { nom: 'toit-solaire', alt: 'Le toit d’une maison, couvert de panneaux solaires.' },
   },
   {
     slug: 'metres-plans-intelligence-artificielle',
@@ -300,6 +336,7 @@ export const ARTICLES: Article[] = [
     date: '2026-10-19',
     lecture: 5,
     sujet: 'Métrés',
+    theme: 'Métrés',
     blocs: [
       {
         titre: 'Le métré, un travail de patience',
@@ -341,8 +378,15 @@ export const ARTICLES: Article[] = [
     ],
     mention: '* Mesuré en octobre 2026 sur nos jeux de plans d’essai, PDF vectoriels au 1:100.',
     lien: { libelle: 'Les métrés par l’IA dans Diagly', ancre: 'metres' },
+    image: { nom: 'table-a-dessin', alt: 'Des plans de coupe sur une table à dessin, sous la règle d’un appareil à dessiner.' },
   },
 ]
+
+/**
+ * Tous les articles. Le premier est « à la une » (le guide) ; viennent ensuite les lois
+ * (articles-lois.ts), d'actualité, puis les autres premiers articles et la suite (articles-suite.ts).
+ */
+export const ARTICLES: Article[] = [PREMIERS[0], ...LOIS, ...PREMIERS.slice(1), ...SUITE]
 
 export function articleDe(slug: string | undefined): Article | undefined {
   return ARTICLES.find((a) => a.slug === slug)

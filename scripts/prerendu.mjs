@@ -76,14 +76,20 @@ const LANGUES_RENDUES = m.LANGUES_OUVERTES ? m.LANGUES : ['fr']
 const traduites = new Set(m.LANGUES_OUVERTES ? m.PAGES_TRADUITES : [])
 const adresses = []
 let phrasesRendues = []
-m.ouvrirReleve()
+// Le relevé des phrases à traduire : celles du rendu français des pages qui existent dans les autres
+// langues. Le blog reste en français : ses phrases n'y entrent pas.
+const aTraduire = new Set(m.PAGES_TRADUITES)
+const phrasesDuReleve = new Set()
 for (const langue of LANGUES_RENDUES) {
   for (const page of langue === 'fr' ? m.PAGES : m.PAGES_TRADUITES) {
+    const releve = langue === 'fr' && aTraduire.has(page)
+    if (releve) m.ouvrirReleve()
     const tete = m.teteDansLangue(page.tete, langue)
     const autres = traduites.has(page)
       ? [...m.LANGUES.map((l) => [l, m.SITE + m.teteDansLangue(page.tete, l).chemin]), ['x-default', m.SITE + page.tete.chemin]]
       : null
     const corps = m.rendre(page, langue)
+    if (releve) for (const p of m.fermerReleve()) phrasesDuReleve.add(p)
     let html = avecLaTete(gabarit, tete, langue, autres)
     if (!html.includes('<div id="root"></div>')) throw new Error('Gabarit : <div id="root"></div> introuvable')
     html = html.replace('<div id="root"></div>', `<div id="prerendu">${corps}</div><div id="root"></div>`)
@@ -94,7 +100,7 @@ for (const langue of LANGUES_RENDUES) {
     if (langue === 'fr') console.log(`prérendu ${page.tete.chemin.padEnd(48)} ${Math.round(html.length / 1024)} Ko`)
   }
   // Le relevé ne retient que le rendu en français : dans une autre langue, des textes déjà traduits repassent par la traduction.
-  if (langue === 'fr') phrasesRendues = m.fermerReleve()
+  if (langue === 'fr') phrasesRendues = [...phrasesDuReleve]
   else console.log(`prérendu en « ${langue} » : ${m.PAGES_TRADUITES.length} pages`)
 }
 

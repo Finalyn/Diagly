@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -24,7 +24,9 @@ import { tr } from '../../i18n'
  * nom du groupe à gauche, ses cartes à droite, chacune menant à sa page. La
  * page d'une fonctionnalité y met le sommaire à gauche (les mêmes groupes, la
  * page où l'on est en bleu) et, à droite, son visuel et ses points clés, son
- * détail, puis la précédente et la suivante.
+ * détail, puis la précédente et la suivante. Chaque fonctionnalité a ses trois
+ * points clés ; presque toutes ont un visuel (une vraie capture de l'app, ou
+ * une interface dessinée).
  */
 
 interface Ecran { nom: NomIPad; alt: string }
@@ -61,20 +63,29 @@ const IPADS: Record<string, { principal: Ecran; second?: Ecran }> = {
 }
 
 /**
+ * Les captures de l'app sur ordinateur (public/accueil/ecrans/), prises sur le
+ * dossier d'exemple : ce que montre chacune, et sa hauteur quand elle n'est
+ * pas de 1000 px pour 1600 de large.
+ */
+const ECRANS: Record<string, { alt: string; hauteur?: number }> = {
+  variantes: { alt: 'Les variantes d’un dossier sur ordinateur : le diagnostic de base et deux scénarios, avec leurs travaux, leur total et leur écart, puis le détail des arbitrages.' },
+  visite: { hauteur: 960, alt: 'La visite d’un dossier sur ordinateur : les cinq étapes, le rendez-vous, les e-mails à préparer, les interlocuteurs et la liste des documents à obtenir.' },
+  photos: { alt: 'Les photos d’un dossier sur ordinateur, rangées par ouvrage avec leur code CFC et leur état ; l’une porte le signet « Page de garde ».' },
+  energie: { alt: 'L’estimation énergétique sur ordinateur : les mesures proposées, cochées, puis les étiquettes de l’enveloppe et du global, aujourd’hui et après travaux, avec le gain estimé.' },
+  integrations: { alt: 'Les intégrations sur ordinateur : les clés d’API, les webhooks, l’assistant IA, la documentation, et ce que l’API donne en lecture seule.' },
+  equipe: { alt: 'Les rôles et les droits sur ordinateur : propriétaire, administrateur, membre et lecture seule, et ce que chaque rôle peut faire.' },
+}
+
+/**
  * Le visuel d'une fonctionnalité, ou rien si elle n'en a pas.
  */
 function visuel(id: string): ReactNode {
   if (IPADS[id]) return <PaireIPad {...IPADS[id]} />
+  if (ECRANS[id]) return <EcranOrdi nom={id} {...ECRANS[id]} />
   switch (id) {
     case 'metres': return <Panneau><AnalysePlan /></Panneau>
     case 'hors-ligne': return <Panneau><HorsLigne /></Panneau>
     case 'app': return <IPhones />
-    case 'variantes': return (
-      <EcranOrdi
-        nom="variantes"
-        alt={tr('Les variantes d’un dossier sur ordinateur : le diagnostic de base et deux scénarios, avec leurs travaux, leur total et leur écart, puis le détail des arbitrages.')}
-      />
-    )
     default: return null
   }
 }
@@ -153,21 +164,19 @@ export function FicheFonction({ fonction: f }: { fonction: Fonction }) {
               <Departs />
               <p className="mt-6 text-[12.5px] leading-relaxed text-[#8a8f98]">{tr(MENTION_CECB)}</p>
             </section>
-          ) : (image || f.coches) && (
-            <section aria-label={tr('En image')} className={BLOC}>
+          ) : (
+            <section aria-label={tr(image ? 'En image' : 'À retenir')} className={BLOC}>
               {image && <Apparition className="mx-auto max-w-[720px]">{image}</Apparition>}
-              {f.coches && (
-                <ul className={cn('grid gap-x-8 gap-y-3 md:grid-cols-3', image && 'mt-9')}>
-                  {f.coches.map((c) => (
-                    <li key={c} className="flex items-start gap-3 text-[15px] font-medium leading-snug text-[#0b1220]">
-                      <span className="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0167EA] text-white">
-                        <Check className="h-3 w-3" strokeWidth={2.8} aria-hidden="true" />
-                      </span>
-                      {typo(c)}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <ul className={cn('grid gap-x-8 gap-y-3 md:grid-cols-3', image && 'mt-9')}>
+                {f.coches.map((c) => (
+                  <li key={c} className="flex items-start gap-3 text-[15px] font-medium leading-snug text-[#0b1220]">
+                    <span className="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0167EA] text-white">
+                      <Check className="h-3 w-3" strokeWidth={2.8} aria-hidden="true" />
+                    </span>
+                    {typo(c)}
+                  </li>
+                ))}
+              </ul>
               {f.id === 'app' && <div className="mt-8"><BadgeAppStore /></div>}
             </section>
           )}
@@ -231,8 +240,33 @@ function Fond({ children }: { children: ReactNode }) {
  * principale. Sur grand écran, une colonne à gauche qui reste sous la barre du
  * site pendant qu'on descend ; la page où l'on est y est en bleu. Plus étroit,
  * les groupes se rangent sur deux ou trois colonnes, sous le contenu.
+ *
+ * Quand il est plus haut que l'écran, il défile à part (demande de Jack,
+ * 1er décembre 2026) : la molette sur le sommaire ne fait défiler que lui,
+ * jamais la page ; la molette sur le contenu fait défiler la page, et le
+ * sommaire reste où il est. À l'arrivée, la page où l'on est y est amenée en vue.
  */
 function Sommaire({ actuelle, className }: { actuelle: Fonction; className?: string }) {
+  const nav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const n = nav.current
+    if (!n) return
+    const deborde = () => n.scrollHeight > n.clientHeight + 1
+    // La page où l'on est, amenée au milieu du sommaire, sans toucher au défilement de la page.
+    const ici = n.querySelector<HTMLElement>('[aria-current="page"]')
+    if (ici && deborde()) {
+      const r = ici.getBoundingClientRect()
+      const cadre = n.getBoundingClientRect()
+      if (r.bottom > cadre.bottom - 24 || r.top < cadre.top) n.scrollTop += r.top - cadre.top - n.clientHeight / 2
+    }
+    // Retenu seulement s'il y a de quoi défiler : sinon la molette doit rester à la page.
+    const regler = () => { n.style.overscrollBehavior = deborde() ? 'contain' : '' }
+    regler()
+    const o = new ResizeObserver(regler)
+    o.observe(n)
+    return () => o.disconnect()
+  }, [actuelle])
+
   const lien = (to: string, label: string, ici: boolean) => (
     <li key={to}>
       <Link
@@ -249,7 +283,7 @@ function Sommaire({ actuelle, className }: { actuelle: Fonction; className?: str
     </li>
   )
   return (
-    <nav aria-label={tr('Toutes les fonctionnalités')} className={cn('lg:sticky lg:top-[108px] lg:max-h-[calc(100dvh-124px)] lg:self-start lg:overflow-y-auto lg:pb-2', className)}>
+    <nav ref={nav} aria-label={tr('Toutes les fonctionnalités')} className={cn('lg:sticky lg:top-[108px] lg:max-h-[calc(100dvh-124px)] lg:self-start lg:overflow-y-auto lg:pb-2 lg:pr-2 lg:[scrollbar-color:rgba(11,31,68,0.2)_transparent] lg:[scrollbar-width:thin]', className)}>
       <Link to={PAGE_FONCTIONS} className={cn('inline-flex items-center gap-1.5 rounded-sm text-[14px] font-semibold text-[#0b1220] hover:text-[#0167EA]', FOCUS)}>
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />{tr('Toutes les fonctionnalités')}
       </Link>
@@ -308,7 +342,7 @@ function PaireIPad({ principal, second }: { principal: Ecran; second?: Ecran }) 
 }
 
 /** Une capture de l'app sur ordinateur (public/accueil/ecrans/), dans un cadre simple. */
-function EcranOrdi({ nom, alt }: { nom: string; alt: string }) {
+function EcranOrdi({ nom, alt, hauteur = 1000 }: { nom: string; alt: string; hauteur?: number }) {
   return (
     <img
       src={`/accueil/ecrans/${nom}-1600.webp`}
@@ -316,7 +350,7 @@ function EcranOrdi({ nom, alt }: { nom: string; alt: string }) {
       sizes="(min-width: 1024px) 720px, 92vw"
       alt={tr(alt)}
       width={1600}
-      height={1000}
+      height={hauteur}
       loading="lazy"
       decoding="async"
       className="block h-auto w-full rounded-xl shadow-[0_0_0_1px_rgba(11,31,68,0.1),0_24px_50px_-30px_rgba(11,31,68,0.35)]"

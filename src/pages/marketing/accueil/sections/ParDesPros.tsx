@@ -3,20 +3,19 @@ import { Apparition, Conteneur, FOCUS } from '../ui'
 import { typo } from '../typo'
 import { EQUIPE, PARTIS_PRIS } from '../equipe'
 import { APPELER, SUPPORT, TELEPHONE } from '../contenu'
+import { BadgeAppStore } from '../BadgeAppStore'
 import { tr } from '../../i18n'
 
 /**
  * Qui a fait Diagly, et comment il est pensé. En haut, à gauche, ce qu'on
- * affirme et les quatre partis pris du produit, deux par deux ; à droite, une
- * photo de rénovation, sur toute la hauteur (demandée par Jack le 30 novembre
- * 2026). Dessous, les deux personnes derrière Diagly, l'une sous l'autre, sans
- * cadre : une petite photo ronde, le nom et le rôle, son parcours en quelques
- * phrases et le profil LinkedIn.
- *
- * L'image, carrée à la demande de Jack, est une illustration générée avec
- * Magnific (un immeuble à rénover, avant travaux, en plan large), mise en
- * ligne à sa demande le 30 novembre 2026. À savoir : son compte Magnific était
- * alors en offre gratuite, qui réserve ces images à un usage personnel.
+ * affirme et les quatre partis pris du produit, deux par deux ; à droite,
+ * l'app sur iPhone (la maquette inclinée : une vraie capture, dans le cadre
+ * fourni), centrée en hauteur sur le bloc de gauche, du titre au badge ; le
+ * badge de l'App Store est à gauche, sous les partis pris (demandes de Jack
+ * du 1er décembre 2026 ; la maquette remplace l'image d'immeuble). Dessous, les deux
+ * personnes derrière Diagly, l'une sous l'autre, sans cadre : une petite photo
+ * ronde, le nom et le rôle, son parcours en quelques phrases et le profil
+ * LinkedIn.
  *
  * Les textes et les portraits viennent d'equipe.ts, que la page À propos lit aussi.
  */
@@ -46,20 +45,25 @@ export function ParDesPros() {
             </Apparition>
           ))}
         </dl>
+
+        {/* Le badge de l'App Store, à gauche, sous les partis pris. */}
+        <Apparition className="mt-10 lg:mt-12">
+          <BadgeAppStore />
+        </Apparition>
         </div>
 
-        {/* À droite : un immeuble à rénover, en carré ; sous le texte sur téléphone. */}
-        <Apparition className="mx-auto aspect-square w-full max-w-[26rem] overflow-hidden rounded-[24px] bg-[#eef0f3] lg:max-w-none">
+        {/* À droite : l'app sur iPhone, centrée en hauteur sur le bloc de gauche ; sous le texte sur téléphone. */}
+        <Apparition className="mx-auto w-full max-w-[19rem] lg:max-w-[20rem]">
           <img
-            src="/accueil/immeuble-carre-960.webp"
-            srcSet="/accueil/immeuble-carre-560.webp 560w, /accueil/immeuble-carre-960.webp 960w"
-            sizes="(min-width: 1024px) 380px, 92vw"
-            alt={tr('Un immeuble d’habitation des années 1960, à rénover, dans sa rue.')}
-            width={960}
-            height={960}
+            src="/accueil/iphone/iphone-liste-incline-1300.webp"
+            srcSet="/accueil/iphone/iphone-liste-incline-700.webp 700w, /accueil/iphone/iphone-liste-incline-1300.webp 1300w"
+            sizes="(min-width: 1024px) 320px, 304px"
+            alt={tr('Diagly sur iPhone : la liste des diagnostics avec leur statut, leur adresse et la barre du bas d’iOS.')}
+            width={1379}
+            height={1990}
             loading="lazy"
             decoding="async"
-            className="h-full w-full object-cover"
+            className="block h-auto w-full [filter:drop-shadow(0_30px_40px_rgba(11,31,68,0.22))]"
           />
         </Apparition>
         </div>
