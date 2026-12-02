@@ -16,6 +16,18 @@ function aLaMain<T>() {
 }
 
 describe("les tâches de fond", () => {
+  it("disent laquelle tourne encore pour un sujet, de quoi la rejoindre plutôt que d'échouer", async () => {
+    const taches = new TachesDeFond<number>(MESSAGES);
+    const t = aLaMain<number>();
+    const id = taches.lancer("alice", t.travail, "dossier-1");
+    expect(taches.enCours("alice", "dossier-1")).toBe(id);
+    expect(taches.enCours("alice", "dossier-2")).toBeNull();
+    expect(taches.enCours("bob", "dossier-1")).toBeNull();
+    t.finir(1);
+    await attendre();
+    expect(taches.enCours("alice", "dossier-1")).toBeNull();
+  });
+
   it("rendent un numéro tout de suite, puis le résultat une seule fois", async () => {
     const taches = new TachesDeFond<{ ok: boolean }>(MESSAGES);
     const t = aLaMain<{ ok: boolean }>();

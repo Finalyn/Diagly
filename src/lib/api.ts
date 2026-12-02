@@ -229,6 +229,20 @@ export interface CorpsMajPlan {
 export interface EnvoiAnalyse {
   pages: { image: Blob; numero: number; largeurPt: number | null; hauteurPt: number | null }[]
   ouvrages: { id: string; cfcCode: string | null; libelle: string; unite: string | null }[]
+  /** La lecture d'ensemble du dossier, pour métrer le lot en cohérence avec tout le bâtiment. */
+  batiment?: import('./api-types').BatimentCompris | null
+}
+
+/** Les feuilles d'un dossier, envoyées ensemble pour comprendre le bâtiment. */
+export interface EnvoiLecture {
+  pages: { image: Blob; repere: string; nom: string; largeurPt: number | null; hauteurPt: number | null; textes: string | null }[]
+}
+
+export type ResultatLectureServeur = {
+  configured: boolean
+  tronque?: boolean
+  refus?: boolean
+  batiment?: import('./api-types').BatimentCompris | null
 }
 
 export type ResultatAnalyseServeur = {
@@ -458,6 +472,7 @@ export const api = {
       fd.append('donnees', JSON.stringify({
         pages: envoi.pages.map(({ numero, largeurPt, hauteurPt }) => ({ numero, largeurPt, hauteurPt })),
         ouvrages: envoi.ouvrages,
+        ...(envoi.batiment ? { batiment: envoi.batiment } : {}),
       }))
       for (const p of envoi.pages) fd.append('pages', p.image, `page-${p.numero}.${p.image.type === 'image/jpeg' ? 'jpg' : 'png'}`)
       return envoyerFormulaire<ResultatAnalyseServeur & { enCours?: string }>(`/api/plans/${planId}/analyse`, fd)
@@ -487,6 +502,35 @@ export const api = {
         }
         api.plans.arreterAnalyse(planId, tache)
         throw new Error('L’analyse prend trop de temps. Réessayez avec une seule page.')
+      } finally {
+        signal?.removeEventListener('abort', arreter)
+      }
+    },
+    /**
+     * La lecture d'ensemble d'un dossier : toutes ses feuilles, en résolution
+     * réduite et avec leur texte, pour comprendre le bâtiment avant de métrer
+     * chaque feuille. Même déroulé que l'analyse : un numéro, puis le suivi.
+     */
+    lireBatiment: async (projectId: string, envoi: EnvoiLecture, signal?: AbortSignal): Promise<ResultatLectureServeur> => {
+      const fd = new FormData()
+      fd.append('donnees', JSON.stringify({ pages: envoi.pages.map(({ repere, nom, largeurPt, hauteurPt, textes }) => ({ repere, nom, largeurPt, hauteurPt, textes })) }))
+      for (const [i, p] of envoi.pages.entries()) fd.append('pages', p.image, `feuille-${i + 1}.${p.image.type === 'image/jpeg' ? 'jpg' : 'png'}`)
+      const chemin = `/api/plans/metres/${encodeURIComponent(projectId)}/batiment`
+      const depart = await envoyerFormulaire<ResultatLectureServeur & { enCours?: string }>(chemin, fd)
+      if (!depart.enCours) return depart
+      const tache = depart.enCours
+      const arreter = () => { void request(`${chemin}/${tache}`, { method: 'DELETE' }).catch(() => undefined) }
+      signal?.addEventListener('abort', arreter, { once: true })
+      try {
+        const limite = Date.now() + 15 * 60_000
+        while (Date.now() < limite) {
+          await new Promise((r) => setTimeout(r, 3000))
+          if (signal?.aborted) throw new DOMException('Lecture abandonnée', 'AbortError')
+          const etat = await request<ResultatLectureServeur & { etat: 'en_cours' | 'prete' }>(`${chemin}/${tache}`)
+          if (etat.etat === 'prete') return etat
+        }
+        arreter()
+        throw new Error('La lecture d’ensemble des plans prend trop de temps.')
       } finally {
         signal?.removeEventListener('abort', arreter)
       }

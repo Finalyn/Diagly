@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import {
   COULEUR_PROPOSITION, COULEURS_CATEGORIE, COULEURS_PAR_TYPE, GRAND_COTE_MAX, bilanDeFacade, dimensionsPourLeModele, ecartAuxCotes,
-  imageVersCanevas, mesureDeLaZone, nomDuRepere, propositionsDeLAnalyse, tientDansLeModele, validerProposition, validerRepere,
+  dimensionsDesCotes, imageVersCanevas, mesureDeLaZone, nomDuRepere, propositionsDeLAnalyse, ramenerAuxCotes, tientDansLeModele, validerProposition, validerRepere,
   type PageRendue,
 } from './analyse-ia'
 import {
   FACADE_SUD, OUVERTURES_FACADE, PLAN_ETAGE_TYPE, PORTES_ETAGE_TYPE, geometrieDePdf, pdfEtageType, pdfFacade, versCanevas,
 } from './plans-de-test'
-import { natureDe } from '../plan-quantites'
+import { airePolygone, natureDe } from '../plan-quantites'
 import type { AnalysePlan, PointImage, ZoneAnalysee } from '../api-types'
 
 describe('l’image envoyée au modèle', () => {
@@ -264,5 +264,39 @@ describe('les repères du plan d’étage type', () => {
     expect(mesureDeLaZone(annotations[0], pxParM)).toBeCloseTo(3.2 * 4.58, 1)
     const validee = validerProposition(annotations[0])
     expect(validee).toMatchObject({ typeZone: 'piece', text: 'Logement A, Chambre', color: COULEURS_PAR_TYPE.piece })
+  })
+})
+
+describe('les ouvertures cotées', () => {
+  it('lit largeur et hauteur en mètres, en centimètres ou avec une virgule', () => {
+    expect(dimensionsDesCotes('1.20 × 1.30')).toEqual({ largeur: 1.2, hauteur: 1.3 })
+    expect(dimensionsDesCotes('120×130')).toEqual({ largeur: 1.2, hauteur: 1.3 })
+    expect(dimensionsDesCotes('1,00 x 0,70')).toEqual({ largeur: 1, hauteur: 0.7 })
+    expect(dimensionsDesCotes('surface imprimée')).toBeNull()
+    expect(dimensionsDesCotes('1.20')).toBeNull()
+    expect(dimensionsDesCotes('0.01 × 99')).toBeNull()
+  })
+
+  // 40 px par mètre : un cadre dessiné de 1,45 × 1,45 m (2,10 m²) pour une fenêtre cotée 1,20 × 1,30 (1,56 m²).
+  const cadre = (l: number, h: number, x = 100, y = 100) => [{ x, y }, { x: x + l * 40, y }, { x: x + l * 40, y: y + h * 40 }, { x, y: y + h * 40 }]
+
+  it('ramène aux cotes un cadre qui s’en écarte de plus de dix pour cent, centré sur le dessin', () => {
+    const r = ramenerAuxCotes(cadre(1.45, 1.45), '1.20 × 1.30', 40)!
+    expect(r.aireDessin).toBeCloseTo(1.45 * 1.45, 6)
+    expect(airePolygone(r.points) / 1600).toBeCloseTo(1.56, 6)
+    const xs = r.points.map((p) => p.x), ys = r.points.map((p) => p.y)
+    expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(100 + 1.45 * 20, 6)
+    expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo(100 + 1.45 * 20, 6)
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(1.2 * 40, 6)
+  })
+
+  it('laisse le cadre qui concorde avec ses cotes, et suit le sens du dessin', () => {
+    expect(ramenerAuxCotes(cadre(1.25, 1.3), '1.20 × 1.30', 40)).toBeNull()
+    expect(ramenerAuxCotes(cadre(1.45, 1.45), null, 40)).toBeNull()
+    // Une porte-fenêtre dessinée debout, cotée « 2.20 × 1.20 » à l'envers : sa grande cote reste verticale.
+    const r = ramenerAuxCotes(cadre(1, 1.8), '2.20 × 1.20', 40)!
+    const xs = r.points.map((p) => p.x), ys = r.points.map((p) => p.y)
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2.2 * 40, 6)
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(1.2 * 40, 6)
   })
 })

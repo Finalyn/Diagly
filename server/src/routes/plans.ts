@@ -24,6 +24,10 @@ import {
   consigneAnalyse, dimensionsImage, presentationDePage, tientDansLeModele, validerAnalyse,
   type AnalysePlan, type PageEnvoyee,
 } from "../lib/analyse-plans.js";
+import {
+  MAX_PAGES_LECTURE, MAX_TEXTE_PAGE, consigneBatiment, presentationApercu, texteDuBatiment, validerBatiment,
+  type BatimentLu, type PageApercu,
+} from "../lib/batiment-plans.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -259,6 +263,8 @@ const donneesAnalyse = z.object({
     libelle: z.string().max(300),
     unite: z.string().max(40).nullable(),
   })).max(600).default([]),
+  /** La lecture d'ensemble du jeu (lib/batiment-plans.ts), revalidée ici : elle vient du navigateur. */
+  batiment: z.unknown().optional(),
 });
 
 router.post("/:id/analyse", aiLimiter, recevoirPages, async (req, res) => {
@@ -299,7 +305,8 @@ router.post("/:id/analyse", aiLimiter, recevoirPages, async (req, res) => {
   }
   if (total > MAX_REQUETE_ENCODEE) throw badRequest(MESSAGES_ANALYSE.tropLourd);
   if (new Set(pages.map((p) => p.numero)).size !== pages.length) throw badRequest("Une même page est envoyée deux fois.");
-  contenu.push({ type: "text", text: consigneAnalyse(pages, donnees.ouvrages) });
+  const batiment = donnees.batiment ? validerBatiment(donnees.batiment) : null;
+  contenu.push({ type: "text", text: consigneAnalyse(pages, donnees.ouvrages, batiment ? texteDuBatiment(batiment) : null) });
 
   const releveIds = donnees.ouvrages.map((o) => o.id);
   const id = ANALYSES.lancer(req.auth!.sub, async (signal) => {
@@ -315,6 +322,100 @@ router.post("/:id/analyse", aiLimiter, recevoirPages, async (req, res) => {
     return { configured: true as const, tronque: r.tronque, refus: r.refus, analyse };
   }, plan.id);
   res.status(202).json({ configured: true, enCours: id });
+});
+
+// ---------------------------------------------------------------- lecture d'ensemble
+
+/**
+ * La lecture d'ensemble d'un dossier : toutes ses feuilles, en résolution
+ * réduite et avec leur texte vectoriel, pour comprendre le bâtiment en trois
+ * dimensions avant de métrer chaque feuille (lib/batiment-plans.ts). Même
+ * déroulé que l'analyse : un numéro tout de suite, puis GET jusqu'à ce que la
+ * lecture soit prête. Rien n'est enregistré ici : l'outil Métrés range la
+ * description avec les feuilles, et la remet à chaque lot.
+ */
+const LECTURES = new TachesDeFond<{ configured: true; tronque: boolean; refus: boolean; batiment: BatimentLu | null }>({
+  introuvable: "Lecture introuvable : elle a peut-être expiré. Relancez-la.",
+  dejaEnCours: "Une lecture du bâtiment est déjà en cours. Attendez qu'elle se termine.",
+  echec: "La lecture d'ensemble des plans a échoué.",
+  journal: "lecture du bâtiment",
+});
+const MESSAGES_LECTURE = { ...MESSAGES_ANALYSE, journal: "lecture du bâtiment" };
+
+const uploadApercus = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_IMAGE_ENCODEE, files: MAX_PAGES_LECTURE, fieldSize: 2 * 1024 * 1024 },
+});
+const recevoirApercus: import("express").RequestHandler = (req, res, next) =>
+  uploadApercus.array("pages", MAX_PAGES_LECTURE)(req, res, (err: unknown) => {
+    const code = err ? (err as { code?: string }).code : undefined;
+    if (code === "LIMIT_FILE_SIZE") return next(badRequest("Une feuille rendue est trop lourde pour la lecture d'ensemble."));
+    if (code === "LIMIT_FILE_COUNT" || code === "LIMIT_UNEXPECTED_FILE") return next(badRequest(`${MAX_PAGES_LECTURE} feuilles au plus pour la lecture d'ensemble.`));
+    return next(err as Error | undefined);
+  });
+
+const donneesLecture = z.object({
+  pages: z.array(z.object({
+    repere: z.string().min(1).max(40),
+    nom: z.string().max(255),
+    largeurPt: z.number().positive().max(100_000).nullable(),
+    hauteurPt: z.number().positive().max(100_000).nullable(),
+    textes: z.string().max(MAX_TEXTE_PAGE * 2).nullable(),
+  })).min(1).max(MAX_PAGES_LECTURE),
+});
+
+router.post("/metres/:projectId/batiment", aiLimiter, recevoirApercus, async (req, res) => {
+  if (!env.ANTHROPIC_API_KEY) { res.json({ configured: false }); return; }
+  const projectId = req.params.projectId;
+  await assertProjectOwned(projectId, req.auth!.sub);
+  // Une lecture de ce dossier tourne déjà : on la rejoint, elle lit les mêmes feuilles.
+  const deja = LECTURES.enCours(req.auth!.sub, projectId);
+  if (deja) { res.status(202).json({ configured: true, enCours: deja }); return; }
+  let donnees: z.infer<typeof donneesLecture>;
+  try {
+    donnees = donneesLecture.parse(JSON.parse(String(req.body.donnees ?? "")));
+  } catch {
+    throw badRequest("Description des feuilles illisible.");
+  }
+  const fichiers = (req.files as Express.Multer.File[] | undefined) ?? [];
+  if (fichiers.length !== donnees.pages.length) throw badRequest("Chaque feuille décrite doit avoir son image.");
+
+  const pages: PageApercu[] = [];
+  const contenu: unknown[] = [];
+  let total = 0;
+  for (const [i, f] of fichiers.entries()) {
+    const dims = dimensionsImage(f.buffer);
+    if (!dims) throw badRequest("Les feuilles doivent arriver en PNG ou en JPEG.");
+    if (!tientDansLeModele(dims.largeur, dims.hauteur)) throw badRequest("Feuille rendue trop grande pour la lecture d'ensemble.");
+    const data = f.buffer.toString("base64");
+    total += data.length;
+    const d = donnees.pages[i];
+    const page: PageApercu = { repere: d.repere, nom: d.nom, largeurImage: dims.largeur, hauteurImage: dims.hauteur, largeurPt: d.largeurPt, hauteurPt: d.hauteurPt, textes: d.textes };
+    pages.push(page);
+    contenu.push({ type: "text", text: presentationApercu(page) });
+    contenu.push({ type: "image", source: { type: "base64", media_type: dims.type, data } });
+  }
+  if (total > MAX_REQUETE_ENCODEE) throw badRequest("Ces feuilles sont trop lourdes pour être lues ensemble.");
+  contenu.push({ type: "text", text: consigneBatiment(pages) });
+
+  const id = LECTURES.lancer(req.auth!.sub, async (signal) => {
+    const r = await demanderAuModeleDesPlans(contenu, { maxTokens: 32_000, signal, messages: MESSAGES_LECTURE });
+    const batiment = r.json ? validerBatiment(r.json) : null;
+    logger.info({ projectId, pages: pages.length, lu: !!batiment, tronque: r.tronque, refus: r.refus }, "lecture du bâtiment validée");
+    return { configured: true as const, tronque: r.tronque, refus: r.refus, batiment };
+  }, projectId);
+  res.status(202).json({ configured: true, enCours: id });
+});
+
+router.get("/metres/:projectId/batiment/:tache", (req, res) => {
+  const suivi = LECTURES.suivre(req.params.tache, req.auth!.sub, req.params.projectId);
+  if (suivi.etat === "en_cours") { res.json({ etat: "en_cours" }); return; }
+  res.json({ etat: "prete", ...suivi.resultat });
+});
+
+router.delete("/metres/:projectId/batiment/:tache", (req, res) => {
+  LECTURES.arreter(req.params.tache, req.auth!.sub);
+  res.status(204).end();
 });
 
 // La tâche de ce plan que le compte a lancée et pas encore réclamée : l'outil

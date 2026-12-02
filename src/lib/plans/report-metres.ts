@@ -19,7 +19,7 @@ import type { ApiPlan, FeuillesPlan } from '../api-types'
 import { CATEGORIE, CLES_CATEGORIES, ceQuiChange, type Comptage, type Comptages } from '../base-cfc/comptages'
 import { apportsDesPlans, arrondiQuantite, reportPossible, type ApportPlan, type Reportable } from '../plan-quantites'
 import { feuilleDe, multiplicateur } from './feuilles'
-import type { PanneauQuantites } from './quantites'
+import { CLASSIFICATION_DE_CATEGORIE, type PanneauQuantites } from './quantites'
 
 /**
  * Les comptages que donnent les repères validés du jeu, étages types
@@ -27,12 +27,11 @@ import type { PanneauQuantites } from './quantites'
  * au dossier, s'il existe, reste tel quel.
  */
 export function comptagesDuJeu(panneau: PanneauQuantites, le = new Date().toISOString()): Comptages {
-  const elements = panneau.classifications.find((c) => c.cle === 'elements')
-  if (!elements) return {}
   const r: Comptages = {}
   for (const categorie of CLES_CATEGORIES) {
+    const sienne = panneau.classifications.find((c) => c.cle === CLASSIFICATION_DE_CATEGORIE[categorie])
     const parts: { nom: string; n: number; mult: number }[] = []
-    for (const e of elements.etages) {
+    for (const e of sienne?.etages ?? []) {
       const n = e.instances.filter((i) => i.categorie === categorie && !i.aValider && !i.horsTotal).length
       if (n) parts.push({ nom: e.nom, n, mult: e.multiplicateur })
     }

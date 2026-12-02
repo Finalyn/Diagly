@@ -1,13 +1,15 @@
 /**
- * La présentation des métrés : des diapositives 16:9 tirées du jeu de plans.
+ * La présentation des métrés : des pages 16:9 tirées du jeu de plans.
  *
- * Ce que le bureau remet au maître d'ouvrage sans rien retaper. Pour chaque
- * élément métré (les pièces, les façades, les portes palières…), d'abord le
- * plan de repérage de chaque feuille où il paraît : ses seules formes, dans
- * sa couleur et numérotées, sur le dessin en retrait. Puis le tableau par
- * niveau, sous-sol, rez, étages, chaque étage type multiplié par les étages
- * qu'il représente, et le total général. Suivent, quand le dossier en a, les
- * surfaces SIA 416 et les photos de l'existant des ouvrages rattachés.
+ * Ce que le bureau remet au maître d'ouvrage sans rien retaper, rangé comme
+ * un dossier de métré de professionnel. Chaque feuille une seule fois, les
+ * façades d'abord, la toiture, puis les niveaux du bas vers le haut : le plan
+ * avec tous ses repérages, chaque élément dans sa couleur et numéroté, la
+ * légende avec les quantités de la feuille, et la liste complète des formes,
+ * sur une page de suite plutôt que coupée. Puis le récapitulatif, façade par
+ * façade et niveau par niveau comme la feuille de métré des pros, le métré
+ * rangé par code CFC comme un devis, et les surfaces SIA 416 en référence.
+ * Les photos de l'existant ferment le dossier, quand il y en a.
  *
  * Rien ne se recalcule ici : les quantités sont celles du panneau
  * (quantites.ts), tirées par le même calcul (deriveesPonderees), et seules
@@ -21,7 +23,8 @@
  *
  * Module pur, sans canevas ni réseau, pour être vérifiable par les tests.
  */
-import type { ElementState, PlanAnnotation, PlanPoint } from '../api-types'
+import type { ElementState, PlanAnnotation, PlanPoint, TypePageAnalysee } from '../api-types'
+import type { GroupeCfc } from './par-cfc'
 import { CATEGORIE, CATEGORIES_COMPTEES, type CategorieComptee } from '../base-cfc/comptages'
 import { echelleDePage, longueurPolyligne } from '../plan-quantites'
 import { COULEURS_CATEGORIE } from './analyse-ia'
@@ -57,7 +60,7 @@ export const CLE_SIA416 = 'sia416'
 // ---------------------------------------------------------------- les éléments
 
 /** Un élément métré : une classification du panneau, ou une catégorie d'éléments comptés. */
-export type CleElement = Exclude<CleClassification, 'elements'> | `cat:${CategorieComptee}`
+export type CleElement = CleClassification | `cat:${CategorieComptee}`
 
 /** Une feuille du jeu, telle que la présentation la montre. */
 export interface FeuilleMetre {
@@ -83,6 +86,8 @@ export interface FeuilleMetre {
   cadre: Boite
   /** Rang de la feuille dans le jeu. */
   rang: number
+  /** Ce que montre la feuille : une élévation, un plan d'étage… */
+  vue: TypePageAnalysee | null
 }
 
 export interface FormeReperee {
@@ -151,7 +156,7 @@ export function rangDuNiveau(nom: string): number | null {
   if (/rez[- ]?inferieur/.test(t)) return -0.5
   if (/rez[- ]?superieur/.test(t)) return 0.5
   if (/\brez\b|\brdc\b/.test(t)) return 0
-  const etage = t.match(/\b(\d+)\s*(?:er|re|e|eme)\b/) ?? t.match(/\betages?\s+(\d+)\b/)
+  const etage = t.match(/\b(\d+)\s*(?:er|re|e|eme)\b/) ?? t.match(/\b(?:etages?|niveau)\s+(\d+)\b/)
   if (etage) return Number(etage[1])
   if (/combles?|attique|galetas|sous[- ]toit/.test(t)) return 50
   if (/toiture|\btoit\b/.test(t)) return 60
@@ -220,14 +225,14 @@ export function elementsMetres(
   const feuilles = feuillesDuJeu(panneau, jeu)
   const codes = new Map(ouvrages.map((o) => [o.id, o.cfcCode]))
   const out: ElementMetre[] = []
+  // Les formes dessinées, classification par classification ; puis les repères, catégorie par catégorie.
   for (const c of panneau.classifications) {
-    if (c.cle === 'elements') {
-      for (const def of CATEGORIES_COMPTEES) {
-        const e = elementDe(c, def.cle, feuilles, formes, codes)
-        if (e) out.push(e)
-      }
-    } else {
-      const e = elementDe(c, null, feuilles, formes, codes)
+    const e = elementDe(c, null, feuilles, formes, codes)
+    if (e) out.push(e)
+  }
+  for (const def of CATEGORIES_COMPTEES) {
+    for (const c of panneau.classifications) {
+      const e = elementDe(c, def.cle, feuilles, formes, codes)
       if (e) out.push(e)
     }
   }
@@ -265,6 +270,7 @@ function feuillesDuJeu(panneau: PanneauQuantites, jeu: PlanPourQuantites[]): Map
         echelleImprimee: memeEchelle ? imprimee!.denominateur : null,
         cadre: cadrer(boiteDe(points), PLACE_DU_PLAN.largeur / PLACE_DU_PLAN.hauteur),
         rang: e.rang,
+        vue: f.type ?? null,
       })
     }
   }
@@ -278,18 +284,20 @@ function elementDe(
   formes: Map<string, Map<string, PlanAnnotation>>,
   codes: Map<string, string | null>,
 ): ElementMetre | null {
-  const sienne = (i: InstanceQ) => !i.brouillon && (categorie == null || i.categorie === categorie)
+  const sienne = (i: InstanceQ) => !i.brouillon && (categorie == null ? !i.categorie : i.categorie === categorie)
   const bruts = c.etages
     .map((e) => ({ e, retenues: e.instances.filter((i) => sienne(i) && compteAuTotal(i)) }))
     .filter((x) => x.retenues.length > 0 && feuilles.has(x.e.cle))
   if (!bruts.length) return null
 
   const couleur = categorie ? COULEURS_CATEGORIE[categorie] : c.couleur
-  // Une catégorie comptée ne garde que son nombre : le panneau le range sous « Éléments comptés ».
-  const quantites = (xs: { i: InstanceQ; mult: number }[]) => {
-    const d = deriveesPonderees(c.cle, xs)
-    return categorie ? d.filter((x) => x.cle === 'nombre') : d
-  }
+  // Une catégorie de repères ne donne que son nombre. Quand la classification
+  // compte ses baies par leurs repères, ses formes dessinées n'en donnent pas :
+  // le nombre est celui de la catégorie, pas une seconde fois ici.
+  const parReperes = c.etages.some((e) => e.instances.some((i) => i.nature === 'comptage' && compteAuTotal(i)))
+  const quantites = (xs: { i: InstanceQ; mult: number }[]): QuantiteDerivee[] => (categorie
+    ? [{ cle: 'nombre', libelle: 'Nombre', valeur: xs.reduce((s, x) => s + x.mult, 0), unite: 'pce' }]
+    : deriveesPonderees(c.cle, xs, { parReperes }).filter((x) => !(parReperes && x.cle === 'nombre')))
   const ouvrages: string[] = []
   let numero = 0
   const etages = ordonnerParNiveau(bruts, (x) => x.e.nom, (x) => x.e.rang).map(({ e, retenues }) => {
@@ -327,7 +335,7 @@ function elementDe(
   })
   const validees = c.etages.flatMap((e) => e.instances.filter((i) => sienne(i) && !i.aValider))
   return {
-    cle: categorie ? `cat:${categorie}` : (c.cle as Exclude<CleClassification, 'elements'>),
+    cle: categorie ? `cat:${categorie}` : c.cle,
     classification: c.cle,
     categorie,
     titre: categorie ? CATEGORIE[categorie].libelle : c.titre,
@@ -533,7 +541,85 @@ export interface DiapoRecapitulatif {
   partie: { n: number; sur: number } | null
 }
 
-export type Diapositive = DiapoTitre | DiapoReperage | DiapoTableau | DiapoSiaPlan | DiapoSiaTableau | DiapoExistant | DiapoRecapitulatif
+/** Ce qu'un élément montre sur une feuille, dans la légende. */
+export interface LegendeFeuille {
+  cle: CleElement
+  titre: string
+  couleur: string
+  /** « 1 à 14 » : ses numéros sur le plan. */
+  numeros: string
+  /** La quantité principale, pour un étage : « 140,46 m² ». */
+  quantite: string
+  /** Les autres quantités de l'élément sur la feuille : « Plinthes 170,04 ml ». */
+  detail: string[]
+}
+
+/** La liste numérotée des formes d'un élément sur une feuille, complète. */
+export interface ListeElement {
+  cle: CleElement
+  titre: string
+  couleur: string
+  lignes: LigneListe[]
+  /** La liste reprend sur cette page, après une précédente. */
+  suite: boolean
+}
+
+/**
+ * Une feuille du jeu, une seule fois : le plan avec tous ses repérages, la
+ * légende de ses éléments et leurs listes. Une liste trop longue continue sur
+ * une page de suite, sans plan : rien n'est coupé.
+ */
+export interface DiapoFeuille {
+  type: 'feuille'
+  cle: string
+  titre: string
+  sousTitre: string | null
+  feuille: FeuilleMetre
+  formes: FormeReperee[]
+  /** Vide sur une page de suite. */
+  legende: LegendeFeuille[]
+  listes: ListeElement[]
+  /** Une page de suite : la liste seule, sur toute la largeur. */
+  suite: boolean
+  /** Des lignes de liste resserrées : il ne manquait que peu de place pour tout garder à côté du plan. */
+  serree: boolean
+}
+
+/** Une ligne du récapitulatif : une quantité d'un élément, feuille par feuille. */
+export interface LigneRecap {
+  cle: string
+  element: ResumeElement
+  /** Vrai sur la première ligne d'un élément : son nom s'y écrit. */
+  premiere: boolean
+  libelle: string
+  /** Une cellule par colonne, étages identiques compris ; null si l'élément n'y est pas. */
+  valeurs: (string | null)[]
+  total: string
+}
+
+/** Le récapitulatif, comme la feuille de métré des pros : une colonne par façade, ou par niveau. */
+export interface DiapoRecap {
+  type: 'recap'
+  cle: string
+  titre: string
+  sousTitre: string | null
+  colonnes: { cle: string; libelle: string; multiplicateur: number }[]
+  lignes: LigneRecap[]
+  partie: { n: number; sur: number } | null
+}
+
+/** Le métré rangé par code CFC, comme un devis. */
+export interface DiapoCfc {
+  type: 'cfc'
+  cle: string
+  titre: string
+  lignes: { cle: string; groupe: string | null; code: string; libelle: string; quantite: string; source: string }[]
+  partie: { n: number; sur: number } | null
+}
+
+export type Diapositive =
+  | DiapoTitre | DiapoFeuille | DiapoRecap | DiapoCfc
+  | DiapoReperage | DiapoTableau | DiapoSiaPlan | DiapoSiaTableau | DiapoExistant | DiapoRecapitulatif
 
 export interface OptionsPresentation {
   /** Les éléments écartés, par leur clé ; CLE_SIA416 écarte les surfaces SIA 416. */
@@ -554,6 +640,8 @@ export interface ContextePresentation {
   ouvrages: OuvragePresentation[]
   /** La photo de garde du dossier, choisie dans Photos ou la première venue. */
   photoDeGarde: string | null
+  /** Le métré rangé par code CFC (par-cfc.ts), pour sa page. */
+  cfc?: GroupeCfc[]
 }
 
 const DATE_LONGUE = new Intl.DateTimeFormat('fr-CH', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -587,86 +675,6 @@ function sousTitreDe(f: FeuilleMetre): string | null {
     f.multiplicateur > 1 ? `${f.multiplicateur} étages identiques` : null,
   ].filter(Boolean)
   return parts.length ? parts.join(' · ') : null
-}
-
-function diapoReperage(e: ElementMetre, x: EtageDeLElement): DiapoReperage {
-  const principal = x.parEtage[0]
-  const total = x.total[0]
-  // Les mêmes colonnes que le tableau de l'élément.
-  const [, ...secondaires] = colonnesDe(e.totaux)
-  const nommees = e.classification !== 'elements'
-  const liste = nommees
-    ? x.formes.slice(0, x.formes.length > LISTE_MAX ? LISTE_MAX - 1 : LISTE_MAX)
-      .map((f) => ({ numero: f.numero, nom: f.nom, quantite: quantiteLisible(f.valeur, f.unite) }))
-    : []
-  return {
-    type: 'reperage',
-    cle: `reperage-${e.cle}-${x.feuille.cle}`,
-    titre: `${e.titre} · ${x.feuille.libelle}`,
-    sousTitre: sousTitreDe(x.feuille),
-    element: resume(e),
-    feuille: x.feuille,
-    formes: x.formes,
-    quantite: quantiteLisible(principal.valeur, principal.unite),
-    etages: x.feuille.multiplicateur > 1 ? `× ${x.feuille.multiplicateur} étages identiques = ${quantiteLisible(total.valeur, total.unite)}` : null,
-    detail: secondaires.map((c) => `${c.libelle} ${quantiteLisible(valeurDe(x.parEtage, c.cle), c.unite)}`),
-    liste,
-    autres: nommees ? x.formes.length - liste.length : 0,
-  }
-}
-
-function diaposTableau(e: ElementMetre): DiapoTableau[] {
-  const colonnes = colonnesDe(e.totaux)
-  const lignes: LigneDeTableau[] = e.etages.map((x) => ({
-    cle: x.feuille.cle,
-    niveau: x.feuille.niveau,
-    feuille: x.feuille.libelle,
-    numeros: plage(x.formes),
-    multiplicateur: x.feuille.multiplicateur,
-    cellules: colonnes.map((c) => ({
-      total: quantiteLisible(valeurDe(x.total, c.cle), c.unite),
-      parEtage: x.feuille.multiplicateur > 1 ? `${quantiteLisible(valeurDe(x.parEtage, c.cle), c.unite)} par étage` : null,
-    })),
-    cfc: x.cfc.join(', '),
-  }))
-  const notes = [
-    e.sansEchelle > 0 ? `${pluriel(e.sansEchelle, 'forme')} sur une feuille sans échelle, hors total.` : null,
-    e.dejaComptes > 0 ? `${pluriel(e.dejaComptes, 'repère')} d’élévation déjà ${e.dejaComptes > 1 ? 'comptés' : 'compté'} sur un plan d’étage, hors total.` : null,
-  ].filter((n): n is string => !!n)
-  const parties = decouper(lignes, LIGNES_PAR_TABLEAU)
-  const avecCfc = lignes.some((l) => l.cfc)
-  const total = colonnes.map((c) => quantiteLisible(valeurDe(e.totaux, c.cle), c.unite))
-  // La part de chaque niveau se lit sur la quantité principale, celle de la première colonne.
-  const principale = colonnes[0]
-  const totalPrincipal = valeurDe(e.totaux, principale.cle)
-  const synthese: SyntheseTableau = {
-    total: total[0],
-    libelle: principale.libelle,
-    autres: colonnes.slice(1).map((c, i) => `${c.libelle} ${total[i + 1]}`),
-    barres: e.etages.map((x, i) => ({
-      cle: x.feuille.cle,
-      niveau: x.feuille.niveau,
-      multiplicateur: x.feuille.multiplicateur,
-      valeur: lignes[i].cellules[0].total,
-      part: totalPrincipal > 0 ? valeurDe(x.total, principale.cle) / totalPrincipal : 0,
-    })),
-  }
-  return parties.map((ls, k) => {
-    const derniere = k === parties.length - 1
-    return {
-      type: 'tableau',
-      cle: `tableau-${e.cle}-${k + 1}`,
-      titre: k > 0 ? `${e.titre} (suite)` : e.titre,
-      element: resume(e),
-      colonnes,
-      avecCfc,
-      lignes: ls,
-      total: derniere ? total : null,
-      synthese: derniere ? synthese : null,
-      partie: parties.length > 1 ? { n: k + 1, sur: parties.length } : null,
-      notes: derniere ? notes : [],
-    }
-  })
 }
 
 function diaposSia416(sia: Sia416, pieces: ElementMetre | undefined): Diapositive[] {
@@ -740,32 +748,232 @@ function diaposSia416(sia: Sia416, pieces: ElementMetre | undefined): Diapositiv
   return out
 }
 
-function diaposRecapitulatif(elements: ElementMetre[]): DiapoRecapitulatif[] {
-  const lignes = elements.map((e) => {
-    const [principal, ...autres] = colonnesDe(e.totaux)
+/**
+ * La place de la colonne à côté du plan, en pixels de page, et ce que prend
+ * chaque chose : de quoi savoir d'avance ce qui tient, et poser le reste sur
+ * une page de suite plutôt que de le couper. Les hauteurs sont celles du
+ * rendu (PresentationMetres.tsx), arrondies vers le haut.
+ */
+const COLONNE = { hauteur: 540, entete: 24, legende: 26, ligneDeDetail: 15, marge: 14, titreDeListe: 22, ligne: 18, entreListes: 10 } as const
+/** Caractères d'une ligne de détail de la légende, avant qu'elle ne passe à la ligne. */
+const DETAIL_PAR_LIGNE = 44
+/** Caractères du nom d'une forme dans une liste, avant qu'il ne passe à la ligne. */
+const NOM_PAR_LIGNE = 40
+/** Les lignes que prend le nom d'une forme : un nom long passe à la ligne, et la place se compte. */
+const lignesDuNom = (nom: string) => Math.max(1, Math.ceil(nom.length / NOM_PAR_LIGNE))
+/** La hauteur d'une ligne de liste resserrée (PresentationMetres.tsx). */
+const LIGNE_SERREE = 15
+
+/**
+ * Répartit les listes d'une feuille : la page du plan d'abord, tant que la
+ * place le permet, puis des pages de suite, sans jamais couper une ligne.
+ * `place` et `titre` se comptent en lignes de liste.
+ */
+function paginerListes(listes: { e: ElementMetre; lignes: ListeElement['lignes'] }[], place: number, titre: number): ListeElement[][] {
+  const pages: ListeElement[][] = [[]]
+  for (const { e, lignes } of listes) {
+    let reste = lignes
+    let suite = false
+    while (reste.length) {
+      // Pas de titre seul en bas de page : au moins une ligne doit le suivre.
+      if (place < titre + lignesDuNom(reste[0].nom)) { pages.push([]); place = LIGNES_PAR_SUITE }
+      // Autant de lignes que la place en tient, un nom sur deux lignes comptant pour deux.
+      let k = 0
+      let prises = titre
+      while (k < reste.length && prises + lignesDuNom(reste[k].nom) <= place) prises += lignesDuNom(reste[k++].nom)
+      if (!k) prises += lignesDuNom(reste[k++].nom)
+      pages[pages.length - 1].push({ cle: e.cle, titre: e.titre, couleur: e.couleur, lignes: reste.slice(0, k), suite })
+      place -= prises
+      reste = reste.slice(k)
+      suite = true
+    }
+  }
+  return pages
+}
+/** Lignes de liste sur une page de suite : trois colonnes sur toute la largeur. */
+const LIGNES_PAR_SUITE = 3 * 25
+/** Lignes d'un récapitulatif sur une page. */
+const LIGNES_PAR_RECAP = 16
+/** La hauteur du tableau CFC sur une page, et ce que prend chaque ligne (PresentationMetres.tsx). */
+const CFC_HAUTEUR = 500
+const CFC_LIGNE = 29
+const CFC_LIGNE_DE_SOURCE = 16
+/** Caractères d'une source avant qu'elle ne passe à la ligne. */
+const CFC_SOURCE_PAR_LIGNE = 105
+
+/** « 27 Aménagements intérieurs 1 » : le groupe d'un code CFC, pour le redire en haut d'une page de suite. */
+function groupeDe(code: string, groupes: GroupeCfc[]): string {
+  const g = groupes.find((x) => x.code === code.slice(0, 2))
+  return g ? `${g.code} ${g.titre}` : `CFC ${code.slice(0, 2)}`
+}
+
+/** Le rang d'une feuille dans le dossier : les façades, la toiture, puis les niveaux du bas vers le haut. */
+function rangDeFeuille(f: FeuilleMetre): [number, number] {
+  const groupe = f.vue === 'elevation' ? 0 : f.vue === 'toiture' ? 1 : f.vue === 'plan_etage' ? 2 : 3
+  const niveau = f.vue === 'plan_etage' ? rangDuNiveau(f.niveau) ?? 50 : 0
+  return [groupe, niveau * 100_000 + f.rang]
+}
+
+/** Les éléments d'une feuille, dans l'ordre des éléments, avec leurs formes. */
+function feuillesDuDossier(retenus: ElementMetre[]): { feuille: FeuilleMetre; items: { e: ElementMetre; x: EtageDeLElement }[] }[] {
+  const parFeuille = new Map<string, { feuille: FeuilleMetre; items: { e: ElementMetre; x: EtageDeLElement }[] }>()
+  for (const e of retenus) {
+    for (const x of e.etages) {
+      const g = parFeuille.get(x.feuille.cle) ?? { feuille: x.feuille, items: [] }
+      g.items.push({ e, x })
+      parFeuille.set(x.feuille.cle, g)
+    }
+  }
+  return [...parFeuille.values()].sort((a, b) => {
+    const [ga, ra] = rangDeFeuille(a.feuille), [gb, rb] = rangDeFeuille(b.feuille)
+    return ga - gb || ra - rb
+  })
+}
+
+/** Le titre d'une feuille : son niveau, ou ce qu'elle montre ; le libellé du cartouche en dessous. */
+function titreDeFeuille(f: FeuilleMetre): { titre: string; sousTitre: string | null } {
+  const sous = [
+    f.libelle,
+    f.echelleImprimee ? `1:${f.echelleImprimee}` : null,
+    f.multiplicateur > 1 ? `vaut ${f.multiplicateur} étages identiques` : null,
+  ].filter(Boolean).join(' · ')
+  return { titre: f.niveau, sousTitre: sous || null }
+}
+
+/**
+ * Les pages d'une feuille : la première avec le plan, puis des pages de suite
+ * tant que les listes continuent. Sur la feuille, chaque forme mesurée prend
+ * un numéro, de 1 à n, et un seul : la liste le reprend. Un élément compté
+ * (portes, fenêtres vues en plan) se pointe sans numéro, sa couleur suffit et
+ * son nombre est dans la légende.
+ */
+function diaposDeFeuille(feuille: FeuilleMetre, items: { e: ElementMetre; x: EtageDeLElement }[]): DiapoFeuille[] {
+  const { titre, sousTitre } = titreDeFeuille(feuille)
+  let n = 0
+  const renumerotees = items.map(({ e, x }) => ({
+    e, x,
+    formes: x.formes.map((f) => ({ ...f, numero: e.categorie ? 0 : ++n })),
+  }))
+  const legende: LegendeFeuille[] = renumerotees.map(({ e, x, formes }) => {
+    const [principal, ...autres] = x.parEtage
     return {
       cle: e.cle,
       titre: e.titre,
       couleur: e.couleur,
-      principal: quantiteLisible(valeurDe(e.totaux, principal.cle), principal.unite),
-      autres: autres.map((c) => `${c.libelle} ${quantiteLisible(valeurDe(e.totaux, c.cle), c.unite)}`),
+      numeros: e.categorie ? '' : plage(formes),
+      quantite: principal ? quantiteLisible(principal.valeur, principal.unite) : '',
+      detail: autres.filter((d) => d.valeur !== 0).map((d) => `${d.libelle} ${quantiteLisible(d.valeur, d.unite)}`),
     }
   })
-  const parties = decouper(lignes, LIGNES_PAR_RECAPITULATIF)
+  // Les listes : les surfaces et les longueurs, nommées. Un élément compté se
+  // lit dans la légende, comme un élément d'une seule forme : sa quantité y est déjà.
+  const listes = renumerotees
+    .filter(({ e, formes }) => !e.categorie && formes.length > 1)
+    .map(({ e, formes }) => ({ e, lignes: formes.map((f) => ({ numero: f.numero, nom: f.nom, quantite: quantiteLisible(f.valeur, f.unite) })) }))
+  // La place à côté du plan, une fois la légende posée, comptée en lignes de liste.
+  const hauteurLegende = legende.reduce<number>((h, x) => {
+    const detail = [x.numeros ? `N° ${x.numeros}` : '', ...x.detail].filter(Boolean).join(' · ')
+    return h + COLONNE.legende + Math.ceil(detail.length / DETAIL_PAR_LIGNE) * COLONNE.ligneDeDetail
+  }, COLONNE.entete)
+  const placeEnPx = COLONNE.hauteur - hauteurLegende - COLONNE.marge
+  // La place et le titre d'une liste (avec l'espace qui le précède), en lignes de la hauteur donnée.
+  const paginer = (ligne: number) => paginerListes(listes, Math.floor(placeEnPx / ligne), Math.ceil((COLONNE.titreDeListe + COLONNE.entreListes) / ligne))
+  let pages = paginer(COLONNE.ligne)
+  // S'il ne manque que quelques lignes, des lignes resserrées gardent tout à
+  // côté du plan, plutôt qu'une page de suite presque vide.
+  let serree = false
+  if (pages.length > 1) {
+    const resserrees = paginer(LIGNE_SERREE)
+    if (resserrees.length === 1) { pages = resserrees; serree = true }
+  }
+  return pages.map((ls, k) => ({
+    type: 'feuille' as const,
+    cle: `feuille-${feuille.cle}${k ? `-suite-${k}` : ''}`,
+    titre: k ? `${titre} (suite)` : titre,
+    sousTitre,
+    feuille,
+    formes: k ? [] : renumerotees.flatMap(({ formes }) => formes),
+    legende: k ? [] : legende,
+    listes: ls,
+    suite: k > 0,
+    serree,
+  }))
+}
+
+/**
+ * Le récapitulatif d'un groupe de feuilles (les façades, ou les niveaux) :
+ * une colonne par feuille, une ligne par quantité de chaque élément, et le
+ * total, étages identiques compris. Comme la feuille de métré des pros.
+ */
+function diaposRecap(titre: string, sousTitre: string, feuilles: { feuille: FeuilleMetre; items: { e: ElementMetre; x: EtageDeLElement }[] }[]): DiapoRecap[] {
+  if (!feuilles.length) return []
+  const colonnes = feuilles.map(({ feuille }) => ({ cle: feuille.cle, libelle: feuille.niveau, multiplicateur: feuille.multiplicateur }))
+  const elements: ElementMetre[] = []
+  for (const { items } of feuilles) for (const { e } of items) if (!elements.includes(e)) elements.push(e)
+  const lignes: LigneRecap[] = []
+  for (const e of elements) {
+    const cles = e.totaux.filter((d, i) => i === 0 || d.valeur !== 0)
+    cles.forEach((d, i) => {
+      let somme = 0
+      const valeurs = feuilles.map(({ feuille }) => {
+        const x = e.etages.find((y) => y.feuille.cle === feuille.cle)
+        if (!x) return null
+        const v = valeurDe(x.total, d.cle)
+        somme += v
+        return quantiteLisible(v, d.unite)
+      })
+      lignes.push({ cle: `${e.cle}-${d.cle}`, element: resume(e), premiere: i === 0, libelle: d.libelle, valeurs, total: quantiteLisible(somme, d.unite) })
+    })
+  }
+  const parties = decouper(lignes, LIGNES_PAR_RECAP)
   return parties.map((ls, k) => ({
-    type: 'recapitulatif',
-    cle: `recapitulatif-${k + 1}`,
-    titre: k > 0 ? 'Récapitulatif (suite)' : 'Récapitulatif',
+    type: 'recap',
+    cle: `recap-${sansAccents(titre).replace(/[^a-z]+/g, '-')}-${k + 1}`,
+    titre: k ? `${titre} (suite)` : titre,
+    sousTitre,
+    colonnes,
+    lignes: ls.map((l, j) => (j === 0 && !l.premiere ? { ...l, premiere: true } : l)),
+    partie: parties.length > 1 ? { n: k + 1, sur: parties.length } : null,
+  }))
+}
+
+function diaposCfc(groupes: GroupeCfc[]): DiapoCfc[] {
+  const lignes = groupes.flatMap((g) => g.lignes.map((l, i) => ({
+    cle: `${l.code}-${l.libelle}`,
+    groupe: i === 0 ? `${g.code} ${g.titre}` : null,
+    code: l.code,
+    libelle: l.libelle,
+    quantite: quantiteLisible(l.quantite, l.unite),
+    source: l.detail ? `${l.source} : ${l.detail}` : l.source,
+  })))
+  if (!lignes.length) return []
+  // Des pages remplies à la hauteur : un titre de groupe et une source sur deux lignes comptent.
+  const parties: (typeof lignes)[] = [[]]
+  let reste = CFC_HAUTEUR
+  for (const l of lignes) {
+    const h = CFC_LIGNE + (l.groupe ? CFC_LIGNE : 0) + (Math.ceil(l.source.length / CFC_SOURCE_PAR_LIGNE) - 1) * CFC_LIGNE_DE_SOURCE
+    if (h > reste && parties[parties.length - 1].length) { parties.push([]); reste = CFC_HAUTEUR }
+    // Une page qui commence au milieu d'un groupe en redit le titre.
+    const ligne = !l.groupe && parties[parties.length - 1].length === 0 && parties.length > 1
+      ? { ...l, groupe: `${groupeDe(l.code, groupes)} (suite)` }
+      : l
+    parties[parties.length - 1].push(ligne)
+    reste -= h + (ligne.groupe && !l.groupe ? CFC_LIGNE : 0)
+  }
+  return parties.map((ls, k) => ({
+    type: 'cfc',
+    cle: `cfc-${k + 1}`,
+    titre: k ? 'Métré par code CFC (suite)' : 'Métré par code CFC',
     lignes: ls,
     partie: parties.length > 1 ? { n: k + 1, sur: parties.length } : null,
   }))
 }
 
 /**
- * Les diapositives, dans l'ordre : la page de titre, puis chaque élément
- * retenu (ses repérages feuille par feuille, son tableau, ses photos de
- * l'existant), les surfaces SIA 416 à la suite des pièces, et le
- * récapitulatif. Rien de validé : aucune diapositive.
+ * Les pages, dans l'ordre d'un dossier de métré : la page de titre ; chaque
+ * feuille une fois, façades, toiture puis niveaux ; le récapitulatif par
+ * façade et par niveau ; le métré par code CFC ; les surfaces SIA 416 en
+ * référence ; les photos de l'existant. Rien de validé : aucune page.
  */
 export function composerPresentation(
   elements: ElementMetre[], sia: Sia416, ctx: ContextePresentation, options: OptionsPresentation,
@@ -774,43 +982,48 @@ export function composerPresentation(
   const exclus = new Set(options.exclus)
   const retenus = elements.filter((e) => !exclus.has(e.cle))
   const avecSia = !exclus.has(CLE_SIA416) && sia.etages.some((e) => e.pieces.length > 0)
+  const feuilles = feuillesDuDossier(retenus)
+  const facades = feuilles.filter((f) => f.feuille.vue === 'elevation' || f.feuille.vue === 'toiture')
+  const niveaux = feuilles.filter((f) => !facades.includes(f))
+  const cfc = options.recapitulatif ? diaposCfc(ctx.cfc ?? []) : []
   const out: Diapositive[] = []
 
   if (options.titre) {
-    const premier = retenus[0]?.etages[0]?.feuille ?? elements[0].etages[0].feuille
+    const premiere = feuilles[0]
     const image: DiapoTitre['image'] = ctx.photoDeGarde
       ? { genre: 'photo', src: ctx.photoDeGarde }
-      : { genre: 'plan', feuille: premier, formes: elements.flatMap((e) => e.etages.filter((x) => x.feuille.cle === premier.cle).flatMap((x) => x.formes)) }
+      : premiere ? { genre: 'plan', feuille: premiere.feuille, formes: premiere.items.flatMap(({ x }) => x.formes) } : null
+    const sommaire = [
+      { cle: 'feuilles', titre: `Plans de repérage, ${pluriel(feuilles.length, 'feuille')}`, couleur: '' },
+      ...(options.recapitulatif && retenus.length ? [{ cle: 'recap', titre: 'Récapitulatif par façade et par niveau', couleur: '' }] : []),
+      ...(cfc.length ? [{ cle: 'cfc', titre: 'Métré par code CFC', couleur: '' }] : []),
+      ...(avecSia ? [{ cle: CLE_SIA416, titre: 'Surfaces SIA 416', couleur: '' }] : []),
+    ]
     out.push({
       type: 'titre',
       cle: 'titre',
-      titre: 'Plans de repérage et métrés',
+      titre: 'Plans de repérage et métré',
       batiment: ctx.batiment,
       adresse: ctx.adresse,
       date: DATE_LONGUE.format(ctx.date),
       image,
-      sommaire: [...retenus.map(resume), ...(avecSia ? [{ cle: CLE_SIA416, titre: 'Surfaces SIA 416', couleur: COULEURS_SIA416.SUP }] : [])],
+      sommaire,
     })
   }
 
-  let siaPosee = false
-  const poserSia = () => {
-    if (!avecSia || siaPosee) return
-    out.push(...diaposSia416(sia, elements.find((e) => e.cle === 'pieces')))
-    siaPosee = true
+  for (const { feuille, items } of feuilles) out.push(...diaposDeFeuille(feuille, items))
+  if (options.recapitulatif && retenus.length) {
+    out.push(...diaposRecap('Récapitulatif par façade', 'Étages identiques compris, total à droite', facades))
+    out.push(...diaposRecap('Récapitulatif par niveau', 'Étages identiques compris, total à droite', niveaux))
   }
-  for (const e of retenus) {
-    for (const x of e.etages) out.push(diapoReperage(e, x))
-    out.push(...diaposTableau(e))
-    if (options.photos) {
+  out.push(...cfc)
+  if (avecSia) out.push(...diaposSia416(sia, undefined).filter((d) => d.type === 'sia-tableau'))
+  if (options.photos) {
+    for (const e of retenus) {
       const photos = photosDeLElement(e, ctx.ouvrages)
       if (photos.length) out.push({ type: 'existant', cle: `existant-${e.cle}`, titre: `Existant · ${e.titre}`, element: resume(e), photos })
     }
-    // Les surfaces SIA 416 se lisent juste après les pièces dont elles viennent.
-    if (e.cle === 'pieces') poserSia()
   }
-  poserSia()
-  if (options.recapitulatif && retenus.length) out.push(...diaposRecapitulatif(retenus))
   return out
 }
 
@@ -827,7 +1040,7 @@ export function feuillesARendre(diapositives: Diapositive[], attenue: boolean): 
   }
   for (const d of diapositives) {
     if (d.type === 'titre' && d.image?.genre === 'plan') ajouter(d.image.feuille, false)
-    if (d.type === 'reperage' || d.type === 'sia-plan') ajouter(d.feuille, attenue)
+    if (d.type === 'reperage' || d.type === 'sia-plan' || (d.type === 'feuille' && !d.suite)) ajouter(d.feuille, attenue)
   }
   return [...out.values()]
 }

@@ -39,7 +39,12 @@ export type TypePage = (typeof TYPES_PAGE)[number];
  * `piece` : un local fermé d'un plan d'étage, avec le nom écrit dedans. C'est
  * la base des surfaces SIA 416, qui demandent l'affectation de chaque local.
  */
-export const TYPES_ZONE = ["facade", "fenetre", "porte", "toiture", "emprise", "dalle", "mur", "piece", "autre"] as const;
+/**
+ * `garde_corps` et `descente` se tracent en longueur : un garde-corps de balcon
+ * ou de terrasse, une descente d'eau pluviale. Ce sont des postes que les pros
+ * chiffrent au mètre linéaire.
+ */
+export const TYPES_ZONE = ["facade", "fenetre", "porte", "toiture", "emprise", "dalle", "mur", "piece", "garde_corps", "descente", "autre"] as const;
 export type TypeZone = (typeof TYPES_ZONE)[number];
 
 export const CONFIANCES = ["haute", "moyenne", "basse"] as const;
@@ -93,6 +98,12 @@ export interface ZoneAnalysee {
   confiance: Confiance;
   valeurCotee: number | null;
   cotes: string | null;
+  /**
+   * Facteur qui ramène une surface courbe vue de côté (un angle arrondi sur
+   * une élévation) à sa surface réelle : 1,57 pour un quart de cercle. null
+   * pour tout ce qui est plan, c'est-à-dire presque tout.
+   */
+  developpement: number | null;
   remarque: string | null;
 }
 
@@ -196,7 +207,7 @@ function ligneOuvrage(o: OuvrageEnvoye): string {
 }
 
 /** Ce que le modèle reçoit après les images des pages. */
-export function consigneAnalyse(pages: PageEnvoyee[], ouvrages: OuvrageEnvoye[]): string {
+export function consigneAnalyse(pages: PageEnvoyee[], ouvrages: OuvrageEnvoye[], batiment: string | null = null): string {
   const exemple = pages[0] ?? { numero: 1, largeurImage: 2296, hauteurImage: 1623 };
   const liste = ouvrages.length
     ? ouvrages.slice(0, 400).map(ligneOuvrage).join("\n")
@@ -219,7 +230,7 @@ POUR CHAQUE PAGE
 - "remarque" : ce qui gêne la lecture de la page, en une phrase, ou null.
 
 CHAQUE ZONE
-- "type" : "facade", "fenetre", "porte", "toiture", "emprise", "dalle", "mur", "piece" ou "autre" ;
+- "type" : "facade", "fenetre", "porte", "toiture", "emprise", "dalle", "mur", "piece", "garde_corps", "descente" ou "autre" ;
 - "libelle" : court et précis, pour la retrouver : « Façade sud », « Fenêtre 1er étage, 2e depuis la gauche », « Emprise du rez » ; pour une pièce, son nom tel qu'il est écrit dans le local (« Séjour », « Chambre », « Bain », « Cage d'escalier »), précédé du logement s'il est indiqué (« Logement A, Chambre ») ;
 - "orientation" : pour une façade et ses ouvertures, sinon null ;
 - "mesure" : "surface" (au moins 3 points, le contour fermé dans l'ordre, sans répéter le premier point à la fin) ou "longueur" (exactement 2 points, les deux extrémités d'un segment droit) ;
@@ -227,6 +238,7 @@ CHAQUE ZONE
 - "releveId" : l'ouvrage du relevé que cette zone quantifie, par son id dans la liste ci-dessous, avec une unité compatible (m² pour une surface, ml ou m pour une longueur) ; null si aucun ne convient vraiment ;
 - "confiance" : "haute", "moyenne" ou "basse" ;
 - "valeurCotee" : la surface en m² ou la longueur en m que donnent les cotes imprimées, si elles suffisent à la calculer (1.20 × 1.40 = 1.68), sinon null ; pour une pièce, la surface imprimée dans le local si elle y figure (« 18.45 m² » donne 18.45) ; "cotes" : les cotes employées (« 1.20 × 1.40 », « surface imprimée »), sinon null ;
+- "developpement" : pour une partie courbe vue de côté sur une élévation (angle arrondi, et ses fenêtres), le facteur qui ramène la surface vue à la surface réelle : 1.57 pour un quart de cercle ; null partout ailleurs ;
 - "remarque" : ce qui est douteux, en une phrase, ou null.
 
 CE QU'IL FAUT COMPTER
@@ -236,10 +248,21 @@ Sur un plan d'étage, une porte se reconnaît à son arc d'ouverture (un quart d
 Puis, au niveau de la réponse, "comptages" : une entrée par catégorie présente sur les pages, avec le nombre d'éléments du BÂTIMENT. Un plan d'« étage type » vaut pour chaque étage qu'il représente (son titre le dit : « Étage type (2e au 5e) » vaut 4 étages) : multiplie, et écris la multiplication dans "detail" (« 2 par palier × 4 étages (étage type, 2e au 5e) = 8 »). Une fenêtre vue sur une élévation et sur un plan d'étage ne se compte qu'une fois. "surface" (fenêtres seulement) : la somme de leurs surfaces en m², si les cotes la donnent, sinon null. "pages" : les numéros des pages où l'on a compté. Une catégorie que les pages ne montrent pas ne figure pas dans "comptages" : n'invente rien.
 
 CE QU'IL FAUT DESSINER
-- Sur une élévation : la façade entière, zone "facade" : le contour extérieur brut du mur, du terrain fini (ou du haut du socle s'il est distinct) jusqu'au haut de l'acrotère ou à l'égout du toit, sans découper les ouvertures. Puis CHAQUE fenêtre et CHAQUE porte comme zone à part, au contour extérieur du cadre (le vide de maçonnerie), pour que la façade moins ses ouvertures se calcule. La toiture visible en élévation seulement si elle fait partie de la façade dessinée.
-- Sur un plan d'étage : l'emprise (contour extérieur des murs de façade, au nu extérieur) ; la dalle (surface intérieure brute, au nu intérieur des murs de façade) si elle se lit clairement. Puis CHAQUE local fermé, zone "piece" : le contour au nu intérieur de ses murs et cloisons, en suivant les décrochements, une baie de porte se fermant dans l'alignement du mur. Une pièce dont le nom n'est pas écrit garde un libellé descriptif (« Local sans nom, au nord »). Un séjour ouvert sur la cuisine sans cloison entre eux est une seule pièce, au nom des deux (« Séjour, cuisine »).
+- Un diagnostic mesure l'EXISTANT. Sur un plan qui distingue l'existant du projet (légende « Existant / Nouveau / À démolir », traits de couleur), dessine les contours de l'existant : ignore l'isolation extérieure projetée, les surépaisseurs et les ajouts dessinés en « nouveau ».
+- Sur une élévation : la façade, zone "facade" : le contour extérieur brut du mur, du terrain fini (ou du haut du socle s'il est distinct) jusqu'au haut de l'acrotère ou à l'égout du toit, sans découper les ouvertures. Puis CHAQUE fenêtre et CHAQUE porte comme zone à part, au contour extérieur du cadre (le vide de maçonnerie), pour que la façade moins ses ouvertures se calcule. Une ouverture cotée garde ses cotes dans "cotes" sous la forme « 1.20 × 1.30 », largeur puis hauteur, en mètres (« 120×130 » en centimètres s'écrit « 1.20 × 1.30 »), et leur produit dans "valeurCotee". La toiture visible en élévation seulement si elle fait partie de la façade dessinée.
+- ANGLES ARRONDIS. Un angle arrondi (ou en pan coupé) se voit sur les deux élévations voisines : dessiné sur les deux, il compterait deux fois. Sur chaque élévation, procède ainsi :
+  1. Repère, aux deux bouts du dessin, les parties courbes : une bande de fenêtres d'angle, des montants serrés, un trait vertical qui marque la naissance de la courbe.
+  2. La zone "facade" de la façade plane s'arrête à la naissance de chaque courbe, à gauche comme à droite : elle ne contient JAMAIS de partie courbe.
+  3. La partie courbe à GAUCHE du dessin devient sa propre zone "facade", libellée « Angle arrondi, à gauche de la façade sud » (avec le nom de la façade), du terrain au haut du mur, avec "developpement": 1.57. Chacune de ses fenêtres et portes est une zone à part, avec "developpement": 1.57 elle aussi.
+  4. La partie courbe à DROITE du dessin ne se dessine pas, ni elle ni ses fenêtres : elle sera dessinée sur l'élévation voisine, où elle apparaît à gauche.
+  Partout ailleurs, "developpement" vaut null.
+- Sur un plan d'étage : l'emprise, zone "emprise" : le contour extérieur des murs de façade, au nu extérieur ; une emprise par corps de bâtiment dessiné sur la feuille (une annexe, un dépôt ou un garage accolé ont la leur : « Emprise du dépôt »). La dalle (surface intérieure brute, au nu intérieur des murs de façade) si elle se lit clairement. Puis CHAQUE local fermé, zone "piece" : le contour au nu intérieur de ses murs et cloisons, en suivant les décrochements, une baie de porte se fermant dans l'alignement du mur. Une pièce dont le nom n'est pas écrit garde un libellé descriptif (« Local sans nom, au nord »). Un séjour ouvert sur la cuisine sans cloison entre eux est une seule pièce, au nom des deux (« Séjour, cuisine »).
+- La cage d'escalier est TOUJOURS une zone "piece", même sans nom écrit et même ouverte sur le palier : libellé « Cage d'escalier », contour au nu intérieur des murs de la cage, volées, paliers intermédiaires et jour compris. Si le palier d'étage est écrit à part sur le plan (« Palier »), dessine-le à part et arrête la cage à sa limite : les deux zones se touchent sans se recouvrir. Une gaine d'ascenseur est une zone "piece" « Ascenseur ».
+- Les garde-corps extérieurs, zone "garde_corps", mesure "longueur" : sur le plan d'étage, le long du bord du balcon, de la loggia ou de la terrasse, un segment par tronçon droit (le front et chaque retour) ; pas en élévation, où ils se compteraient une seconde fois. Libellé : « Garde-corps du balcon, 1er, front ». Comptent aussi, sur le plan du niveau où ils se trouvent, ceux d'une terrasse, d'une cour anglaise, d'un escalier extérieur ou d'un mur bas, même hors de l'emprise du bâtiment (« Garde-corps de la terrasse, sous-sol, côté rue »).
+- Les descentes d'eau pluviale, zone "descente", mesure "longueur" : sur l'élévation, de la naissance sous la toiture jusqu'au pied, une zone par descente. Une descente à l'angle de deux façades se trace sur l'élévation où elle est à gauche.
 - Sur un plan de toiture : chaque pan de toiture.
-- Sur une coupe ou un plan de situation : rien, sauf une surface évidente et utile au métré.
+- Sur une coupe : rien, sauf une surface évidente et utile au métré.
+- Sur un plan de situation (ou un extrait cadastral, une page de garde, une légende) : RIEN, ni zone ni repère, et pas de cote de contrôle : la feuille sera écartée du métré. Donne-lui son type et dis dans sa remarque pourquoi elle est écartée.
 
 RÈGLES
 1. Ne rien inventer : une zone qui n'est pas dessinée ne se propose pas, une cote illisible ne se devine pas.
@@ -248,11 +271,18 @@ RÈGLES
 4. Confiance basse dès que le contour est douteux (trait peu lisible, photo de travers, élément caché ou coupé), haute seulement quand le contour est net et que les cotes le confirment.
 5. Au plus 200 zones en tout, et au plus 400 repères.
 6. N'utilise jamais le tiret cadratin.
+7. Un angle arrondi ne se dessine qu'à GAUCHE de son élévation, en zone "facade" à part avec "developpement": 1.57 ; à droite, ni lui ni ses fenêtres (voir ANGLES ARRONDIS).
 
 OUVRAGES DU RELEVÉ (id | CFC | libellé | unité)
 ${liste}
+${batiment ? `
+LE BÂTIMENT, LU SUR TOUT LE JEU DE PLANS
+Avant ce lot, toutes les feuilles du dossier ont été lues ensemble pour comprendre le bâtiment en trois dimensions. Voici ce qui en est ressorti :
+${batiment}
 
-LE BÂTIMENT
+Métre les feuilles de ce lot EN COHÉRENCE avec cette lecture : un élément vu sur une vue existe sur les autres, il se dessine une fois. Les angles arrondis listés se dessinent sur l'élévation où ils apparaissent à gauche, et nulle part ailleurs ; les ouvertures attendues sur une façade doivent s'y retrouver, une à une ; les garde-corps des balcons listés se tracent sur leur plan d'étage. Si une feuille contredit cette lecture, suis ce que la feuille dessine et dis-le dans sa remarque.
+` : ""}
+LE BÂTIMENT AU CARTOUCHE
 Au niveau de la réponse, "projet" : ce que le cartouche dit du bâtiment, { "nom", "adresse" (rue et numéro), "npa", "localite", "canton" (deux lettres) }, chaque champ à null s'il n'est pas écrit. Ne le complète jamais de mémoire.
 
 Réponds UNIQUEMENT par un objet JSON valide, sans texte autour :
@@ -264,7 +294,8 @@ Réponds UNIQUEMENT par un objet JSON valide, sans texte autour :
    "echelle": "1:100", "echelleOu": "cartouche",
    "cote": { "texte": "12.40", "longueurM": 12.40, "p1": [412, 1236], "p2": [1102, 1236] },
    "zones": [
-    { "type": "facade", "libelle": "Façade sud", "orientation": "sud", "mesure": "surface", "points": [[412, 1110], [1102, 1110], [1102, 676], [412, 676]], "releveId": null, "confiance": "haute", "valeurCotee": 96.72, "cotes": "12.40 × 7.80", "remarque": null }
+    { "type": "facade", "libelle": "Façade sud", "orientation": "sud", "mesure": "surface", "points": [[412, 1110], [1102, 1110], [1102, 676], [412, 676]], "releveId": null, "confiance": "haute", "valeurCotee": 96.72, "cotes": "12.40 × 7.80", "developpement": null, "remarque": null },
+    { "type": "facade", "libelle": "Angle arrondi, à gauche de la façade sud", "orientation": "sud", "mesure": "surface", "points": [[352, 1110], [412, 1110], [412, 676], [352, 676]], "releveId": null, "confiance": "moyenne", "valeurCotee": null, "cotes": null, "developpement": 1.57, "remarque": "Partie courbe vue de côté." }
    ],
    "elements": [
     { "categorie": "fenetre", "point": [${Math.round(exemple.largeurImage * 0.3)}, ${Math.round(exemple.hauteurImage * 0.5)}], "libelle": "Fenêtre 1er étage, à gauche" }
@@ -296,6 +327,7 @@ const zoneBrute = z.object({
   confiance: z.unknown().optional(),
   valeurCotee: z.unknown().optional(),
   cotes: texte(80),
+  developpement: z.unknown().optional(),
   remarque: texte(300),
 }).passthrough();
 
@@ -436,8 +468,27 @@ function sansDoublons(pts: Point[]): Point[] {
 
 const LIBELLES_PAR_DEFAUT: Record<TypeZone, string> = {
   facade: "Façade", fenetre: "Fenêtre", porte: "Porte", toiture: "Toiture",
-  emprise: "Emprise", dalle: "Dalle", mur: "Mur", piece: "Pièce", autre: "Zone",
+  emprise: "Emprise", dalle: "Dalle", mur: "Mur", piece: "Pièce", garde_corps: "Garde-corps", descente: "Descente d'eau pluviale", autre: "Zone",
 };
+
+/** Les zones qu'une partie courbe peut concerner : la façade et ses ouvertures. */
+const TYPES_DEVELOPPES: readonly TypeZone[] = ["facade", "fenetre", "porte"];
+/** Un quart de cercle vu sur l'une de ses faces : π/2. Au-delà, ce n'est plus une courbe d'angle. */
+const DEVELOPPEMENT_MAX = 1.6;
+
+/**
+ * Le facteur de développement d'une zone, s'il a un sens.
+ *
+ * Il ne vaut que pour une façade ou une ouverture, entre 1 et π/2 ; 1 ne dit
+ * rien et redevient null. Ailleurs, ou hors de ces bornes, il est écarté :
+ * multiplier une surface par un facteur inventé la fausserait sans bruit.
+ */
+function developpementLu(v: unknown, type: TypeZone): number | null | "ecarte" {
+  const n = nombre(v);
+  if (n === null) return null;
+  if (!TYPES_DEVELOPPES.includes(type) || n < 1 || n > DEVELOPPEMENT_MAX) return "ecarte";
+  return n === 1 ? null : Math.round(n * 1000) / 1000;
+}
 
 /** Au-delà, une feuille ne représente plus des étages identiques mais une erreur de lecture. */
 const ETAGES_IDENTIQUES_MAX = 60;
@@ -597,6 +648,8 @@ export function validerAnalyse(brut: unknown, pages: PageEnvoyee[], releveIds: s
       else remarque = [remarque, "Ouvrage suggéré inconnu du relevé : rattachement retiré."].filter(Boolean).join(" ");
     }
     const valeur = nombre(d.valeurCotee);
+    const developpement = developpementLu(d.developpement, type);
+    if (developpement === "ecarte") remarque = [remarque, "Facteur de développement invraisemblable : ignoré."].filter(Boolean).join(" ");
 
     zones.push({
       page: numero,
@@ -609,11 +662,24 @@ export function validerAnalyse(brut: unknown, pages: PageEnvoyee[], releveIds: s
       confiance: confianceLue(d.confiance),
       valeurCotee: valeur !== null && valeur > 0 && valeur < 1_000_000 ? valeur : null,
       cotes: d.cotes ?? null,
+      developpement: developpement === "ecarte" ? null : developpement,
       remarque,
     });
   }
 
-  const elements = reperesValides(reperesAPlat, envoyees, pages, ecartees);
+  // Un plan de situation n'a rien à métrer : ce que le modèle y aurait posé
+  // part dans les écartées, en une ligne, et ne compte nulle part.
+  const situations = new Set(pagesLues.filter((p) => p.type === "situation").map((p) => p.page));
+  if (situations.size) {
+    const avant = zones.length;
+    const gardees = zones.filter((z) => !situations.has(z.page));
+    if (gardees.length < avant) {
+      ecartees.push({ page: null, libelle: null, raison: `${avant - gardees.length} zone${avant - gardees.length > 1 ? "s" : ""} sur un plan de situation, qui n'a rien à métrer` });
+      zones.splice(0, zones.length, ...gardees);
+    }
+    for (const p of pagesLues) if (situations.has(p.page)) p.cote = null;
+  }
+  const elements = reperesValides(reperesAPlat.filter((r) => !situations.has(Number(r.page))), envoyees, pages, ecartees);
   const comptages = comptagesValides(lu.data.comptages, elements, envoyees, ecartees);
 
   pagesLues.sort((a, b) => a.page - b.page);

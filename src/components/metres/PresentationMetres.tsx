@@ -26,8 +26,9 @@ import { cn } from '@/lib/utils'
 import { useMarque } from '@/components/report/use-marque'
 import {
   CLE_SIA416, DIAPO, PLACE_DU_PLAN, echelleGraphique, feuillesARendre,
-  type DiapoExistant, type DiapoRecapitulatif, type DiapoReperage, type DiapoSiaPlan, type DiapoSiaTableau, type DiapoTableau,
-  type DiapoTitre, type Diapositive, type ElementMetre, type FeuilleMetre, type FormeReperee, type OptionsPresentation, type SyntheseTableau,
+  type DiapoCfc, type DiapoExistant, type DiapoFeuille, type DiapoRecap, type DiapoRecapitulatif, type DiapoReperage, type DiapoSiaPlan,
+  type DiapoSiaTableau, type DiapoTableau, type DiapoTitre, type Diapositive, type ElementMetre, type FeuilleMetre, type FormeReperee,
+  type ListeElement, type OptionsPresentation, type SyntheseTableau,
 } from '@/lib/plans/presentation'
 import { quantiteLisible } from '@/lib/plans/quantites'
 import { cleDuRendu, useRendusFeuilles } from './rendu-feuilles'
@@ -97,10 +98,13 @@ function useImpressionDiapositives() {
 function Diapo({ d, ...c }: Commun & { d: Diapositive }) {
   switch (d.type) {
     case 'titre': return <DiapoDeTitre d={d} {...c} />
+    case 'feuille': return <DiapoDeFeuille d={d} {...c} />
+    case 'recap': return <DiapoDeRecap d={d} {...c} />
+    case 'cfc': return <DiapoDuCfc d={d} {...c} />
     case 'reperage': return <DiapoDeReperage d={d} {...c} />
     case 'tableau': return <DiapoDeTableau d={d} {...c} />
     case 'sia-plan': return <DiapoSiaDePlan d={d} {...c} />
-    case 'sia-tableau': return <DiapoSiaDeTableau d={d} {...c} />
+    case 'sia-tableau': return <DiapoSiaSobre d={d} {...c} />
     case 'existant': return <DiapoDeLExistant d={d} {...c} />
     case 'recapitulatif': return <DiapoDeRecapitulatif d={d} {...c} />
   }
@@ -115,21 +119,25 @@ function Logo({ className }: { className?: string }) {
   return <img src={marque.logo || '/diagly-logo.svg'} alt={marque.name || 'Diagly'} className={cn('w-auto object-contain', className)} />
 }
 
-/** La diapositive : en-tête discret (le bâtiment, le logo), le contenu, et le pied (le document, le numéro). */
+/**
+ * La page : un document de bureau, pas une page web. En haut, le bâtiment et
+ * le logo du bureau ; en bas, comme un cartouche, le document, le bureau et
+ * le numéro de page, sous un filet.
+ */
 function Cadre({ numero, total, batiment, adresse, children }: Pick<Commun, 'numero' | 'total' | 'batiment' | 'adresse'> & { children: ReactNode }) {
   const marque = useMarque()
   return (
-    <section className="diapo" aria-label={`Diapositive ${numero} sur ${total}`}>
-      <header className="absolute inset-x-12 top-6 flex h-8 items-center justify-between gap-8">
-        <p className="min-w-0 truncate text-[14px] text-neutral-500">
-          <span className="font-semibold text-neutral-700">{batiment}</span>{adresse && <> · {adresse}</>}
+    <section className="diapo" aria-label={`Page ${numero} sur ${total}`}>
+      <header className="absolute inset-x-12 top-5 flex h-9 items-center justify-between gap-8 border-b border-neutral-300 pb-2">
+        <p className="min-w-0 truncate text-[13px] text-neutral-600">
+          <span className="font-semibold text-neutral-900">{batiment}</span>{adresse && <> · {adresse}</>}
         </p>
-        <Logo className="h-7 max-w-[220px]" />
+        <Logo className="h-6 max-w-[200px]" />
       </header>
-      <div className="absolute inset-x-12 top-[76px] bottom-[52px] flex flex-col">{children}</div>
-      <footer className="absolute inset-x-12 bottom-4 flex items-center justify-between gap-8 border-t border-neutral-200 pt-2 text-[12px] text-neutral-500">
-        <span className="truncate">Plans de repérage et métrés{marque.name ? ` · ${marque.name}` : ''}</span>
-        <span className="shrink-0 tabular-nums">{numero} / {total}</span>
+      <div className="absolute inset-x-12 top-[72px] bottom-[50px] flex flex-col">{children}</div>
+      <footer className="absolute inset-x-12 bottom-4 flex items-center justify-between gap-8 border-t border-neutral-300 pt-2 text-[11px] text-neutral-500">
+        <span className="truncate">Plans de repérage et métré{marque.name ? ` · établi par ${marque.name}` : ''}</span>
+        <span className="shrink-0 tabular-nums">Page {numero} / {total}</span>
       </footer>
     </section>
   )
@@ -141,11 +149,11 @@ function Pastille({ couleur, className }: { couleur: string; className?: string 
 
 function TitreDiapo({ couleur, titre, sousTitre }: { couleur?: string | null; titre: string; sousTitre?: string | null }) {
   return (
-    <div className="flex h-[64px] shrink-0 items-start gap-3">
-      {couleur && <Pastille couleur={couleur} className="mt-[10px] h-4 w-4" />}
+    <div className="flex h-[52px] shrink-0 items-start gap-3">
+      {couleur && <Pastille couleur={couleur} className="mt-[9px] h-3 w-3" />}
       <div className="min-w-0">
-        <h2 className="truncate text-[28px] font-semibold leading-[36px] tracking-[-0.01em] text-neutral-900">{titre}</h2>
-        {sousTitre && <p className="truncate text-[15px] leading-5 text-neutral-500">{sousTitre}</p>}
+        <h2 className="truncate text-[22px] font-semibold leading-[30px] text-neutral-900">{titre}</h2>
+        {sousTitre && <p className="truncate text-[13px] leading-5 text-neutral-500">{sousTitre}</p>}
       </div>
     </div>
   )
@@ -179,7 +187,7 @@ function PlanCadre({ feuille, formes, rendus, attenue, largeur, hauteur, numeros
   const k = c.largeur / largeur
   const barre = echelle && feuille.echelle ? echelleGraphique(feuille.echelle, k) : null
   return (
-    <div className="relative shrink-0 overflow-hidden rounded-xl border border-neutral-200 bg-white" style={{ width: largeur, height: hauteur }}>
+    <div className="relative shrink-0 overflow-hidden border border-neutral-300 bg-white" style={{ width: largeur, height: hauteur }}>
       {url
         ? <img src={url} alt="" className="absolute inset-0 h-full w-full" />
         : (
@@ -207,7 +215,8 @@ function PlanCadre({ feuille, formes, rendus, attenue, largeur, hauteur, numeros
 function Forme({ f, k, discret }: { f: FormeReperee; k: number; discret?: boolean }) {
   if (f.nature === 'comptage') {
     const p = f.points[0]
-    return <circle cx={p.x} cy={p.y} r={11 * k} fill={f.couleur} stroke="#ffffff" strokeWidth={2 * k} />
+    // Sans numéro (le dossier de repérage), un point plus petit : sa couleur dit ce qu'il compte.
+    return <circle cx={p.x} cy={p.y} r={(f.numero > 0 ? 11 : 6.5) * k} fill={f.couleur} stroke="#ffffff" strokeWidth={(f.numero > 0 ? 2 : 1.6) * k} />
   }
   if (f.nature === 'longueur') {
     const pts = f.points.map((p) => `${p.x},${p.y}`).join(' ')
@@ -224,6 +233,7 @@ function Forme({ f, k, discret }: { f: FormeReperee; k: number; discret?: boolea
 }
 
 function Numero({ f, k }: { f: FormeReperee; k: number }) {
+  if (f.numero <= 0) return null
   const texte = String(f.numero)
   const p = f.ancre
   // Un repère porte son numéro dans sa pastille ; une zone ou une longueur, dans un rond posé sur elle.
@@ -255,17 +265,16 @@ function DiapoDeTitre({ d, rendus, numero, total }: Commun & { d: DiapoTitre }) 
       <div className="absolute bottom-14 left-16 top-14 flex w-[540px] flex-col">
         <Logo className="h-11 max-w-[260px] self-start" />
         <div className="mt-auto">
-          <p className="text-[14px] font-semibold uppercase tracking-[0.18em] text-neutral-500">Métrés</p>
-          <h1 className="mt-2 text-[46px] font-bold leading-[52px] tracking-[-0.02em] text-neutral-900">{d.titre}</h1>
-          <div className="mt-5 h-1 w-24 rounded-full" style={{ background: marque.accentColor ?? '#111827' }} />
-          <p className="mt-6 text-[28px] font-semibold leading-tight text-neutral-900">{d.batiment}</p>
-          {d.adresse && <p className="mt-1 text-[18px] text-neutral-500">{d.adresse}</p>}
-          <p className="mt-4 text-[16px] text-neutral-600">{d.date}{marque.auteur ? ` · établi par ${marque.auteur}` : ''}</p>
+          <h1 className="text-[38px] font-semibold leading-[46px] text-neutral-900">{d.titre}</h1>
+          <p className="mt-6 text-[24px] font-semibold leading-tight text-neutral-900">{d.batiment}</p>
+          {d.adresse && <p className="mt-1 text-[16px] text-neutral-600">{d.adresse}</p>}
+          <p className="mt-4 text-[14px] text-neutral-600">{d.date}{marque.auteur ? ` · établi par ${marque.auteur}` : ''}</p>
         </div>
         <div className="mt-auto pt-8">
-          <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
+          <p className="text-[12px] font-semibold text-neutral-900">Contenu</p>
+          <ul className="mt-1.5 space-y-0.5 border-t border-neutral-300 pt-1.5">
             {d.sommaire.map((s) => (
-              <li key={s.cle} className="flex items-center gap-1.5 text-[13px] text-neutral-600"><Pastille couleur={s.couleur} className="h-2.5 w-2.5" />{s.titre}</li>
+              <li key={s.cle} className="text-[13px] leading-5 text-neutral-700">{s.titre}</li>
             ))}
           </ul>
           {(marque.name || marque.address) && (
@@ -277,7 +286,7 @@ function DiapoDeTitre({ d, rendus, numero, total }: Commun & { d: DiapoTitre }) 
       </div>
       <div className="absolute bottom-14 right-16 top-14 flex w-[552px] items-center justify-center">
         {/* La photo garde son format, centrée : rien n'en est coupé. */}
-        {d.image?.genre === 'photo' && <img src={d.image.src} alt="" className="max-h-full max-w-full rounded-2xl object-contain shadow-sm ring-1 ring-black/5" />}
+        {d.image?.genre === 'photo' && <img src={d.image.src} alt="" className="max-h-full max-w-full object-contain ring-1 ring-neutral-300" />}
         {d.image?.genre === 'plan' && place && (
           <figure className="flex flex-col items-center gap-3">
             <PlanCadre feuille={d.image.feuille} formes={d.image.formes} rendus={rendus} attenue={false} largeur={place.largeur} hauteur={place.hauteur} numeros={false} echelle={false} discret />
@@ -501,85 +510,6 @@ function DiapoSiaDePlan({ d, rendus, attenue, ...c }: Commun & { d: DiapoSiaPlan
   )
 }
 
-function DiapoSiaDeTableau({ d, ...c }: Commun & { d: DiapoSiaTableau }) {
-  const n = d.lignes.length
-  const grande = n <= 2
-  // Le tableau a huit colonnes de chiffres : un corps un peu plus petit que celui des éléments.
-  const valeur = grande ? 'text-[21px] leading-8' : 'text-[17px] leading-6'
-  const cellule = grande ? 'py-3' : 'py-2'
-  const syn = d.synthese
-  return (
-    <Cadre {...c}>
-      <TitreDiapo titre={d.titre} sousTitre="Par niveau, en m², étages identiques compris" />
-      <div className="flex min-h-0 flex-1 flex-col justify-center">
-        <table className="w-full table-fixed border-collapse text-left tabular-nums">
-          <thead>
-            <tr className={cn('border-b-2 border-neutral-900 font-semibold uppercase tracking-[0.06em] text-neutral-500', grande ? 'py-3 text-[15px]' : 'text-[13px]')}>
-              <th className={cn('w-[16%] pr-3', grande ? 'py-3' : 'py-2.5')}>Niveau</th>
-              <th className="w-[8%] pr-3 text-right">Étages</th>
-              {d.colonnes.map((col) => (
-                <th key={col.cle} className="pl-3 text-right">
-                  <span className="inline-flex items-center gap-1.5">{col.couleur && <span className="h-3 w-3 rounded-[2px]" style={{ background: col.couleur }} aria-hidden />}{col.libelle}</span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {d.lignes.map((l) => (
-              <tr key={l.cle} className="border-b border-neutral-200 align-top">
-                <td className={cn('truncate pr-3 font-semibold text-neutral-900', cellule, grande ? 'text-[24px] leading-8' : 'text-[19px] leading-6')}>{l.niveau}</td>
-                <td className={cn('pr-3 text-right text-neutral-700', cellule, valeur)}>{l.multiplicateur > 1 ? `× ${l.multiplicateur}` : '1'}</td>
-                {l.cellules.map((cel, i) => (
-                  <td key={i} className={cn('pl-3 text-right', cellule)}>
-                    <p className={cn('font-semibold text-neutral-900', valeur)}>{cel.total}</p>
-                    {cel.parEtage && <p className="text-[13px] leading-4 text-neutral-500">{cel.parEtage}</p>}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="border-t-2 border-neutral-900">
-              <td colSpan={2} className={cn('pr-3 font-bold text-neutral-900', grande ? 'py-4 text-[24px]' : 'py-3 text-[19px]')}>Total</td>
-              {d.total.map((v, i) => <td key={i} className={cn('pl-3 text-right font-bold text-neutral-900', grande ? 'py-4 text-[21px]' : 'py-3 text-[17px]')}>{v}</td>)}
-            </tr>
-          </tfoot>
-        </table>
-        {/* Peu de niveaux : les totaux en grand, et la SN partagée entre ses catégories. */}
-        {n <= 3 && (
-          <div className="mt-7 flex items-center gap-10 rounded-2xl bg-neutral-50 px-7 py-6">
-            {([['SP', 'Surface de plancher', syn.sp], ['SN', 'Surface nette', syn.sn], ['SC', 'Surface de construction', syn.sc]] as const).map(([cle, nom, v]) => (
-              <div key={cle} className="shrink-0">
-                <p className="text-[13px] font-semibold uppercase tracking-[0.1em] text-neutral-500">{cle} · {nom}</p>
-                <p className="mt-1 text-[34px] font-bold leading-none tracking-[-0.01em] tabular-nums text-neutral-900">{v}</p>
-              </div>
-            ))}
-            {syn.parts.length > 0 && (
-              <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-semibold uppercase tracking-[0.1em] text-neutral-500">SN par catégorie</p>
-                <div className="mt-2 flex h-4 overflow-hidden rounded-full bg-neutral-200">
-                  {syn.parts.map((p) => <div key={p.cle} style={{ width: `${p.part * 100}%`, background: p.couleur }} />)}
-                </div>
-                <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                  {syn.parts.map((p) => (
-                    <li key={p.cle} className="flex items-center gap-1.5 text-[14px] text-neutral-700">
-                      <span className="h-3 w-3 rounded-[2px]" style={{ background: p.couleur }} aria-hidden /><span className="font-semibold">{p.libelle}</span><span className="tabular-nums">{p.valeur}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        )}
-        <p className="mt-4 text-[14px] font-medium text-amber-800">
-          {d.mention}. SP sur l’emprise au nu extérieur, SN sur les pièces validées, SC par différence ; SU = SUP + SUS.
-        </p>
-        {d.alertes.length > 0 && <ul className="mt-1 space-y-0.5 text-[13px] text-neutral-500">{d.alertes.map((x) => <li key={x}>{x}</li>)}</ul>}
-      </div>
-    </Cadre>
-  )
-}
-
 function Etat({ etat }: { etat: ElementState }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-neutral-700">
@@ -736,5 +666,205 @@ export function OptionsDeLaPresentation({ elements, siaDisponible, photosDisponi
         </div>
       </section>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------- le dossier de repérage
+
+/** La pastille d'un numéro de forme, aux couleurs de son élément, comme sur le plan. */
+function NumeroDeListe({ n, couleur, serree }: { n: number; couleur: string; serree?: boolean }) {
+  return (
+    <span
+      className={cn('flex shrink-0 items-center justify-center rounded-full px-1 font-bold leading-none text-white', serree ? 'h-[14px] min-w-[14px] text-[9px]' : 'h-[17px] min-w-[17px] text-[10px]')}
+      style={{ background: couleur }}
+    >{n}</span>
+  )
+}
+
+/** Une liste numérotée complète : chaque forme, son nom en entier, sa quantité. */
+function Liste({ l, serree }: { l: ListeElement; serree?: boolean }) {
+  return (
+    <div className="break-inside-avoid-column">
+      <p className="flex items-center gap-1.5 pb-0.5 text-[12px] font-semibold leading-[18px] text-neutral-900">
+        <Pastille couleur={l.couleur} className="h-2.5 w-2.5 rounded-[2px]" />{l.titre}{l.suite ? ' (suite)' : ''}
+      </p>
+      {l.lignes.map((x) => (
+        <p key={x.numero} className={cn('flex items-start gap-1.5 text-neutral-800', serree ? 'text-[11px] leading-[15px]' : 'text-[11.5px] leading-[18px]')}>
+          <NumeroDeListe n={x.numero} couleur={l.couleur} serree={serree} />
+          <span className="min-w-0 flex-1">{x.nom}</span>
+          <span className="shrink-0 tabular-nums text-neutral-700">{x.quantite}</span>
+        </p>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Une feuille : le plan avec tous ses repérages, la légende de ses éléments
+ * et leurs listes. Sur une page de suite, les listes seules, en colonnes.
+ */
+function DiapoDeFeuille({ d, rendus, attenue, ...c }: Commun & { d: DiapoFeuille }) {
+  if (d.suite) {
+    return (
+      <Cadre {...c}>
+        <TitreDiapo titre={d.titre} sousTitre={d.sousTitre} />
+        <div className="mt-1 min-h-0 flex-1 columns-3 gap-8">
+          {d.listes.map((l) => <Liste key={`${l.cle}-${l.lignes[0]?.numero}`} l={l} />)}
+        </div>
+      </Cadre>
+    )
+  }
+  return (
+    <Cadre {...c}>
+      <TitreDiapo titre={d.titre} sousTitre={d.sousTitre} />
+      <div className="flex min-h-0 flex-1 gap-6">
+        <PlanCadre feuille={d.feuille} formes={d.formes} rendus={rendus} attenue={attenue} largeur={PLACE_DU_PLAN.largeur} hauteur={PLACE_DU_PLAN.hauteur} />
+        <aside className="flex min-w-0 flex-1 flex-col">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-neutral-900 text-[11px] font-semibold text-neutral-600">
+                <th className="pb-1 font-semibold">Élément</th>
+                <th className="pb-1 text-right font-semibold">{d.feuille.multiplicateur > 1 ? 'Par étage' : 'Quantité'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.legende.map((x) => (
+                <tr key={x.cle} className="border-b border-neutral-200 align-top">
+                  <td className="py-1 pr-2">
+                    <span className="flex items-center gap-1.5 text-[12px] font-medium leading-[18px] text-neutral-900">
+                      <Pastille couleur={x.couleur} className="h-2.5 w-2.5 rounded-[2px]" />{x.titre}
+                    </span>
+                    {(x.numeros || x.detail.length > 0) && (
+                      <span className="block pl-4 text-[10.5px] leading-[15px] text-neutral-500">
+                        {[x.numeros ? `N° ${x.numeros}` : '', ...x.detail].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap py-1 pl-2 text-right text-[12px] font-medium tabular-nums leading-[18px] text-neutral-900">{x.quantite}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-3 min-h-0 flex-1 space-y-2.5 overflow-hidden">
+            {d.listes.map((l) => <Liste key={`${l.cle}-${l.lignes[0]?.numero}`} l={l} serree={d.serree} />)}
+          </div>
+        </aside>
+      </div>
+    </Cadre>
+  )
+}
+
+/** Le récapitulatif : une colonne par façade ou par niveau, le total à droite. */
+function DiapoDeRecap({ d, ...c }: Commun & { d: DiapoRecap }) {
+  const etroit = d.colonnes.length > 5
+  return (
+    <Cadre {...c}>
+      <TitreDiapo titre={d.titre} sousTitre={[d.sousTitre, d.partie ? `partie ${d.partie.n} sur ${d.partie.sur}` : null].filter(Boolean).join(' · ')} />
+      <table className="w-full table-fixed border-collapse text-left tabular-nums">
+        <colgroup>
+          <col className="w-[200px]" /><col className="w-[150px]" />
+          {d.colonnes.map((k) => <col key={k.cle} />)}
+          <col className="w-[130px]" />
+        </colgroup>
+        <thead>
+          <tr className="border-b border-neutral-900 text-[12px] text-neutral-700">
+            <th className="pb-1.5 font-semibold">Élément</th>
+            <th className="pb-1.5 font-semibold">Quantité</th>
+            {d.colonnes.map((k) => (
+              <th key={k.cle} className="pb-1.5 text-right font-semibold">
+                {k.libelle}{k.multiplicateur > 1 && <span className="block text-[10.5px] font-normal text-neutral-500">× {k.multiplicateur} étages</span>}
+              </th>
+            ))}
+            <th className="pb-1.5 text-right font-semibold text-neutral-900">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {d.lignes.map((l) => (
+            <tr key={l.cle} className={cn('text-neutral-800', l.premiere ? 'border-t border-neutral-300' : '')}>
+              <td className={cn('py-[5px] pr-2', etroit ? 'text-[12px]' : 'text-[13px]')}>
+                {l.premiere && <span className="flex items-center gap-1.5 font-medium text-neutral-900"><Pastille couleur={l.element.couleur} className="h-2.5 w-2.5 rounded-[2px]" />{l.element.titre}</span>}
+              </td>
+              <td className={cn('py-[5px] text-neutral-600', etroit ? 'text-[12px]' : 'text-[13px]')}>{l.libelle}</td>
+              {l.valeurs.map((v, i) => <td key={i} className={cn('py-[5px] text-right', etroit ? 'text-[12px]' : 'text-[13px]', !v && 'text-neutral-300')}>{v ?? '·'}</td>)}
+              <td className={cn('py-[5px] text-right font-semibold text-neutral-900', etroit ? 'text-[12px]' : 'text-[13px]')}>{l.total}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Cadre>
+  )
+}
+
+/** Le métré par code CFC : le poste, sa quantité, et d'où elle vient. */
+function DiapoDuCfc({ d, ...c }: Commun & { d: DiapoCfc }) {
+  return (
+    <Cadre {...c}>
+      <TitreDiapo titre={d.titre} sousTitre={['Chaque poste reprend une quantité du métré ; la source dit laquelle', d.partie ? `partie ${d.partie.n} sur ${d.partie.sur}` : null].filter(Boolean).join(' · ')} />
+      <table className="w-full table-fixed border-collapse text-left tabular-nums">
+        <colgroup><col className="w-[70px]" /><col className="w-[300px]" /><col className="w-[130px]" /><col /></colgroup>
+        <thead>
+          <tr className="border-b border-neutral-900 text-[12px] text-neutral-700">
+            <th className="pb-1.5 font-semibold">CFC</th>
+            <th className="pb-1.5 font-semibold">Désignation</th>
+            <th className="pb-1.5 text-right font-semibold">Quantité</th>
+            <th className="pb-1.5 pl-6 font-semibold">Source dans le métré</th>
+          </tr>
+        </thead>
+        <tbody>
+          {d.lignes.map((l) => [
+            l.groupe ? (
+              <tr key={`g-${l.cle}`} className="border-t border-neutral-300 bg-neutral-50">
+                <td colSpan={4} className="py-1 text-[12px] font-semibold text-neutral-900">{l.groupe}</td>
+              </tr>
+            ) : null,
+            <tr key={l.cle} className="align-top text-[12.5px] text-neutral-800">
+              <td className="py-[5px] text-neutral-500">{l.code}</td>
+              <td className="py-[5px] pr-3">{l.libelle}</td>
+              <td className="py-[5px] text-right font-medium text-neutral-900">{l.quantite}</td>
+              <td className="py-[5px] pl-6 text-[11px] leading-4 text-neutral-500">{l.source}</td>
+            </tr>,
+          ])}
+        </tbody>
+      </table>
+    </Cadre>
+  )
+}
+
+/** Les surfaces SIA 416, en tableau de référence : sans carte ni barres de couleur. */
+function DiapoSiaSobre({ d, ...c }: Commun & { d: DiapoSiaTableau }) {
+  return (
+    <Cadre {...c}>
+      <TitreDiapo titre={d.titre} sousTitre="Surfaces de référence, pour les ratios : SP sur l’emprise au nu extérieur, SN sur les pièces, SC par différence" />
+      <table className="w-full table-fixed border-collapse text-left tabular-nums">
+        <thead>
+          <tr className="border-b border-neutral-900 text-[12px] text-neutral-700">
+            <th className="w-[180px] pb-1.5 font-semibold">Niveau</th>
+            {d.colonnes.map((k) => <th key={k.cle} className="pb-1.5 text-right font-semibold">{k.libelle}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {d.lignes.map((l) => (
+            <tr key={l.cle} className="border-b border-neutral-200 align-top text-[13px] text-neutral-800">
+              <td className="py-[6px]">{l.niveau}{l.multiplicateur > 1 && <span className="block text-[11px] text-neutral-500">× {l.multiplicateur} étages</span>}</td>
+              {l.cellules.map((x, i) => <td key={i} className="py-[6px] text-right">{x.total}</td>)}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t border-neutral-900 text-[13px] font-semibold text-neutral-900">
+            <td className="py-[6px]">Total</td>
+            {d.total.map((t, i) => <td key={i} className="py-[6px] text-right">{t}</td>)}
+          </tr>
+        </tfoot>
+      </table>
+      <p className="mt-4 text-[11.5px] leading-5 text-neutral-600">
+        SUP surface utile principale · SUS surface utile secondaire · SD surface de dégagement · SI surface d’installations. {d.mention}.
+      </p>
+      {d.alertes.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5 text-[11.5px] leading-5 text-neutral-600">
+          {d.alertes.map((a) => <li key={a}>{a}</li>)}
+        </ul>
+      )}
+    </Cadre>
   )
 }

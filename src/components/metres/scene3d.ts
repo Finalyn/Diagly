@@ -18,7 +18,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { MultiPolygon } from 'polygon-clipping'
-import { ALLEGE, DALLE, LINTEAU, type Feuille3D, type Maquette3D, type Niveau3D, type Ouverture3D, type Piece3D, type Pt } from '@/lib/plans/maquette3d'
+import { DALLE, type Feuille3D, type Maquette3D, type Niveau3D, type Ouverture3D, type Piece3D, type Pt } from '@/lib/plans/maquette3d'
 
 export type Cible =
   | { nature: 'piece'; niveau: Niveau3D; piece: Piece3D }
@@ -44,8 +44,8 @@ export interface Scene3D {
 /** Le temps de montée d'un niveau, et l'écart entre deux, en secondes. */
 const MONTEE = 0.7
 const ECART = 0.3
-/** Le haut d'une porte : son vantail s'arrête sous le linteau. */
-const VANTAIL = LINTEAU - 0.05
+/** Le vantail d'une porte s'arrête un peu sous le haut de sa baie. */
+const SOUS_LE_LINTEAU = 0.05
 
 /** Un polygone du plan, en forme three.js : y retourné, pour qu'il s'élève vers le haut une fois tourné. */
 function forme(poly: Pt[][]): THREE.Shape {
@@ -163,12 +163,12 @@ export function monterScene(hote: HTMLElement, maquette: Maquette3D, rappels: Ra
       ajouter(groupe, sol, { nature: 'piece', niveau, piece })
     })
     for (const o of f.ouvertures) {
-      const haut = o.porte ? VANTAIL : LINTEAU - ALLEGE
+      const haut = o.haut - o.bas - (o.porte ? SOUS_LE_LINTEAU : 0)
       const materiau = o.porte
         ? new THREE.MeshLambertMaterial()
         : new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.6, depthWrite: false })
       const piece = new THREE.Mesh(new THREE.BoxGeometry(o.largeur - 0.04, haut, o.porte ? 0.05 : 0.04), materiau)
-      piece.position.set(o.centre[0], DALLE + (o.porte ? 0 : ALLEGE) + haut / 2, o.centre[1])
+      piece.position.set(o.centre[0], DALLE + o.bas + haut / 2, o.centre[1])
       piece.rotation.y = -o.angle
       ajouter(groupe, piece, { nature: 'ouverture', niveau, ouverture: o })
     }

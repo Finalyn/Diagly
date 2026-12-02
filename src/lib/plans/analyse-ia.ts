@@ -20,7 +20,7 @@ import type {
 import { CATEGORIE, type CategorieComptee } from '../base-cfc/comptages'
 import { aimanter, type IndexGeometrie } from './geometrie-vectorielle'
 import { proposerEchelle, type PropositionEchelle } from './echelle-exacte'
-import { aireDeLaForme, longueurPolyligne } from '../plan-quantites'
+import { aireDeLaForme, facteurDeDeveloppement, longueurPolyligne } from '../plan-quantites'
 
 // ---------------------------------------------------------------- image envoyée
 
@@ -107,12 +107,14 @@ export const COULEURS_PAR_TYPE: Record<TypeZoneIA, string> = {
   // Un indigo à part : sur un plan d'étage, les pièces couvrent presque tout,
   // et elles ne doivent se confondre ni avec la dalle ni avec les murs.
   piece: '#6366f1',
+  garde_corps: '#0891b2',
+  descente: '#64748b',
   autre: '#111827',
 }
 
 export const NOMS_TYPES_ZONE: Record<TypeZoneIA, string> = {
   facade: 'Façade', fenetre: 'Fenêtre', porte: 'Porte', toiture: 'Toiture',
-  emprise: 'Emprise', dalle: 'Dalle', mur: 'Mur', piece: 'Pièce', autre: 'Autre',
+  emprise: 'Emprise', dalle: 'Dalle', mur: 'Mur', piece: 'Pièce', garde_corps: 'Garde-corps', descente: 'Descente EP', autre: 'Autre',
 }
 
 export const NOMS_TYPES_PAGE: Record<TypePageAnalysee, string> = {
@@ -156,7 +158,7 @@ export function nomDuRepere(a: Pick<PlanAnnotation, 'repere'>): string {
  */
 const PREFERENCE: Record<TypeZoneIA, 'exterieur' | 'interieur' | null> = {
   facade: 'exterieur', fenetre: 'exterieur', porte: 'exterieur', toiture: 'exterieur', emprise: 'exterieur',
-  dalle: 'interieur', piece: 'interieur', mur: null, autre: null,
+  dalle: 'interieur', piece: 'interieur', mur: null, garde_corps: null, descente: null, autre: null,
 }
 
 // ---------------------------------------------------------------- propositions
@@ -208,12 +210,19 @@ export function propositionsDeLAnalyse(
     })
   }
 
+  const echelles = echellesProposees(analyse, parNumero)
+  // L'échelle qui sera posée d'office sur chaque page : seule une échelle
+  // vérifiée (l'imprimée confirmée par une cote) permet de dessiner une
+  // ouverture à la taille de ses cotes.
+  const verifiees = new Map(echelles.filter((e) => e.statut === 'verifiee' && e.pxParM).map((e) => [e.page, e.pxParM!]))
+
   for (const z of analyse.zones) {
     const page = parNumero.get(z.page)
     if (!page) continue
     const brut = z.points.map((p) => imageVersCanevas(p, page))
     const ferme = z.mesure === 'surface'
     const aimante = aimanter(page.index, brut, { ferme, preference: PREFERENCE[z.type] })
+    const developpement = facteurDeDeveloppement({ developpement: z.developpement ?? undefined })
     const proposition: PropositionIA = {
       type: z.type,
       libelle: z.libelle,
@@ -224,20 +233,40 @@ export function propositionsDeLAnalyse(
       couverture: Math.round(aimante.couvertureMoyenne * 100) / 100,
       valeurCotee: z.valeurCotee,
       cotes: z.cotes,
+      ...(developpement > 1 ? { developpement } : {}),
       remarque: z.remarque,
+    }
+    let points = aimante.points
+    const pxParM = verifiees.get(z.page)
+    if (ferme && (z.type === 'fenetre' || z.type === 'porte') && developpement === 1 && pxParM) {
+      const ramene = ramenerAuxCotes(points, z.cotes, pxParM)
+      if (ramene) {
+        points = ramene.points
+        proposition.aimantee = false
+        proposition.selonCotes = { aireDessin: Math.round(ramene.aireDessin * 100) / 100 }
+        proposition.remarque = [z.remarque, `Contour ramené aux cotes ${z.cotes} : le cadre dessiné mesurait ${fr2(ramene.aireDessin)} m².`].filter(Boolean).join(' ')
+      }
     }
     annotations.push({
       id: options.identifiant(),
       type: ferme ? 'hatch' : 'measure',
-      points: aimante.points,
+      points,
       page: options.estPdf ? z.page : undefined,
       color: COULEUR_PROPOSITION,
       text: z.libelle,
       itemId: z.releveId,
+      ...(developpement > 1 ? { developpement } : {}),
       proposition,
     })
   }
 
+  return { annotations, echelles }
+}
+
+const fr2 = (v: number) => v.toFixed(2).replace('.', ',')
+
+/** L'échelle proposée pour chaque page analysée. */
+function echellesProposees(analyse: AnalysePlan, parNumero: Map<number, PageRendue>): EchelleDePage[] {
   const echelles: EchelleDePage[] = []
   for (const p of analyse.pages) {
     const page = parNumero.get(p.page)
@@ -256,8 +285,59 @@ export function propositionsDeLAnalyse(
     })
     echelles.push({ ...proposee, page: p.page, type: p.type, titre: p.titre })
   }
+  return echelles
+}
 
-  return { annotations, echelles }
+// ---------------------------------------------------------------- ouvertures cotées
+
+/** Au-delà de cet écart entre le cadre dessiné et ses cotes, l'ouverture prend ses cotes. */
+export const ECART_COTES_MAX = 0.1
+
+/**
+ * Largeur et hauteur en mètres lues dans les cotes d'une ouverture :
+ * « 1.20 × 1.30 », « 1,20 x 1,30 », ou « 120×130 » en centimètres. null pour
+ * tout le reste (« surface imprimée », une seule cote, des valeurs absurdes).
+ */
+export function dimensionsDesCotes(cotes: string | null | undefined): { largeur: number; hauteur: number } | null {
+  if (!cotes) return null
+  const m = cotes.replace(/\s+/g, '').match(/^(\d+(?:[.,]\d+)?)[×xX*](\d+(?:[.,]\d+)?)(m|cm)?$/)
+  if (!m) return null
+  let largeur = Number(m[1].replace(',', '.'))
+  let hauteur = Number(m[2].replace(',', '.'))
+  // Deux entiers d'au moins dix, sans unité : ce sont des centimètres (« 120×130 »).
+  const centimetres = m[3] === 'cm' || (m[3] == null && !/[.,]/.test(m[1] + m[2]) && largeur >= 10 && hauteur >= 10)
+  if (centimetres) { largeur /= 100; hauteur /= 100 }
+  if (!(largeur >= 0.1 && largeur <= 10 && hauteur >= 0.1 && hauteur <= 10)) return null
+  return { largeur, hauteur }
+}
+
+/**
+ * Une ouverture d'élévation ramenée à ses cotes, quand le cadre dessiné s'en
+ * écarte de plus de dix pour cent.
+ *
+ * Sur bien des plans, le cadre d'une fenêtre est dessiné avec son encadrement,
+ * ou à une taille indicative, alors que la cote, elle, est juste : c'est sur
+ * elle que les pros métrent. La zone devient le rectangle des cotes, centré
+ * sur le cadre dessiné, dans le sens du dessin (une ouverture dessinée plus
+ * haute que large garde sa grande cote à la verticale). Rend null quand le
+ * cadre concorde avec les cotes, ou qu'il n'y a pas de cotes à lire.
+ */
+export function ramenerAuxCotes(points: PlanPoint[], cotes: string | null | undefined, pxParM: number): { points: PlanPoint[]; aireDessin: number } | null {
+  const dims = dimensionsDesCotes(cotes)
+  if (!dims || points.length < 3 || !(pxParM > 0)) return null
+  const aireDessin = aireDeLaForme({ points }) / (pxParM * pxParM)
+  const aireCotes = dims.largeur * dims.hauteur
+  if (Math.abs(aireDessin - aireCotes) / aireCotes <= ECART_COTES_MAX) return null
+  const xs = points.map((p) => p.x), ys = points.map((p) => p.y)
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+  let w = dims.largeur * pxParM, h = dims.hauteur * pxParM
+  const net = (a: number, b: number) => Math.abs(a - b) > 0.15 * Math.max(a, b)
+  if (net(x1 - x0, y1 - y0) && net(w, h) && (y1 - y0 > x1 - x0) !== (h > w)) [w, h] = [h, w]
+  return {
+    points: [{ x: cx - w / 2, y: cy - h / 2 }, { x: cx + w / 2, y: cy - h / 2 }, { x: cx + w / 2, y: cy + h / 2 }, { x: cx - w / 2, y: cy + h / 2 }],
+    aireDessin,
+  }
 }
 
 /** Valider un repère : il reste sur le plan, en trait plein, et part avec lui à l'export. */
@@ -283,9 +363,9 @@ export function validerProposition(a: PlanAnnotation): PlanAnnotation {
     color: COULEURS_PAR_TYPE[proposition.type],
     text: proposition.libelle,
     typeZone: proposition.type,
-    // Aimantée sur le dessin, sa surface est celle du plan : elle reste
-    // affichée au centième une fois validée.
-    ...(proposition.aimantee ? { mesureExacte: true } : {}),
+    // Aimantée sur le dessin, ou ramenée à ses cotes imprimées, sa surface
+    // est celle du plan : elle reste affichée au centième une fois validée.
+    ...(proposition.aimantee || proposition.selonCotes ? { mesureExacte: true } : {}),
   }
 }
 

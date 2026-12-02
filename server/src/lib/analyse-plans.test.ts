@@ -39,9 +39,40 @@ describe("une analyse valide", () => {
     expect(a.zones[0]).toEqual({
       page: 1, type: "fenetre", libelle: "Fenêtre rez, 1re", orientation: "sud", mesure: "surface",
       points: [[100, 100], [160, 100], [160, 170], [100, 170]], releveId: "fenetres", confiance: "haute",
-      valeurCotee: 1.68, cotes: "1.20 × 1.40", remarque: null,
+      valeurCotee: 1.68, cotes: "1.20 × 1.40", developpement: null, remarque: null,
     });
     expect(a.zones[1].releveId).toBe("crepi");
+  });
+});
+
+describe("les parties courbes", () => {
+  it("garde le développement d'un angle arrondi et de ses fenêtres", () => {
+    const a = validerAnalyse(reponse([
+      zone({ type: "facade", libelle: "Angle arrondi, à gauche de la façade sud", points: [[50, 50], [300, 50], [300, 900], [50, 900]], developpement: 1.57 }),
+      zone({ developpement: "1,57" }),
+    ]), [PAGE], RELEVE)!;
+    expect(a.zones.map((z) => z.developpement)).toEqual([1.57, 1.57]);
+  });
+
+  it("ramène un développement de 1 à null, et écarte un facteur invraisemblable ou hors d'une façade", () => {
+    const a = validerAnalyse(reponse([
+      zone({ developpement: 1 }),
+      zone({ developpement: 3 }),
+      zone({ type: "piece", libelle: "Séjour", developpement: 1.57 }),
+    ]), [PAGE], RELEVE)!;
+    expect(a.zones.map((z) => z.developpement)).toEqual([null, null, null]);
+    expect(a.zones[1].remarque).toMatch(/développement invraisemblable/);
+    expect(a.zones[2].remarque).toMatch(/développement invraisemblable/);
+  });
+
+  it("demande dans la consigne la cage d'escalier, l'existant, les annexes et les angles comptés une fois", () => {
+    const c = consigneAnalyse([PAGE], []);
+    expect(c).toMatch(/cage d'escalier est TOUJOURS une zone "piece"/);
+    expect(c).toMatch(/mesure l'EXISTANT/);
+    expect(c).toMatch(/une emprise par corps de bâtiment/);
+    expect(c).toMatch(/partie courbe à GAUCHE du dessin devient sa propre zone "facade"/);
+    expect(c).toMatch(/ne contient JAMAIS de partie courbe/);
+    expect(c).toMatch(/"developpement": 1\.57/);
   });
 });
 

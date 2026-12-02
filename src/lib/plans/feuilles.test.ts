@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  apresUnePerte, appliquerAnalyse, completerBatiment, corrigerFeuille, enCoursParTache, etatAnalyse, libelleFeuille,
+  apresUnePerte, appliquerAnalyse, avancementDuJeu, completerBatiment, corrigerFeuille, enCoursParTache, etatAnalyse, libelleFeuille,
+  SILENCE_D_UNE_ANALYSE_ARRETEE,
   lotDeLaPage, mettreEnCours, mettreEnFile, multiplicateur, nomProvisoire, prochainLot, retirerDeLaFile, statutEchelle,
   echellesAPoser, poserDansLaTable,
   type FeuilleEnFile,
@@ -61,6 +62,35 @@ describe('la file d’analyse', () => {
     expect(etatAnalyse(plan([proposee]), { pages: {} }, 2)).toBe('prete')
     expect(etatAnalyse(plan([proposee]), { pages: {} }, 1)).toBe('aucune')
     expect(etatAnalyse(plan([]), mettreEnFile({ pages: {} }, [1], LE), 1)).toBe('en_file')
+  })
+})
+
+describe('l’avancement d’un jeu, sur sa carte', () => {
+  const T = Date.parse(LE)
+  type Statut = 'en_file' | 'en_cours' | 'prete' | 'erreur' | 'ecartee'
+  const jeu = (pages: Record<number, Statut>, nombre = Object.keys(pages).length): Pick<ApiPlan, 'mimeType' | 'annotations' | 'feuilles'>[] => [{
+    mimeType: 'application/pdf', annotations: [],
+    feuilles: { nombre, pages: Object.fromEntries(Object.entries(pages).map(([k, statut]) => [k, { analyse: { statut, depuis: LE } }])) } as FeuillesPlan,
+  }]
+
+  it('ne compte pas un plan de situation comme une feuille qui manque', () => {
+    const a = avancementDuJeu(jeu({ 1: 'prete', 2: 'prete', 3: 'ecartee' }), { enMarche: false, maintenant: T })
+    expect(a).toMatchObject({ etat: 'analyse', feuilles: 3, aMetrer: 2, pretes: 2, horsMetre: 1 })
+  })
+
+  it('dit « en cours » tant que l’analyse bouge, « interrompue » quand plus rien ne la fait avancer', () => {
+    const pages = jeu({ 1: 'prete', 2: 'en_file' })
+    expect(avancementDuJeu(pages, { enMarche: false, maintenant: T + 60_000 }).etat).toBe('en_cours')
+    expect(avancementDuJeu(pages, { enMarche: false, maintenant: T + SILENCE_D_UNE_ANALYSE_ARRETEE + 1 }).etat).toBe('interrompue')
+    // Un onglet qui la fait tourner l'emporte sur le silence : un long lot n'est pas une panne.
+    expect(avancementDuJeu(pages, { enMarche: true, maintenant: T + SILENCE_D_UNE_ANALYSE_ARRETEE + 1 }).etat).toBe('en_cours')
+  })
+
+  it('range le reste : erreurs, analyse partielle, rien d’analysé', () => {
+    const t = { enMarche: false, maintenant: T }
+    expect(avancementDuJeu(jeu({ 1: 'prete', 2: 'erreur' }), t)).toMatchObject({ etat: 'erreur', erreurs: 1 })
+    expect(avancementDuJeu(jeu({ 1: 'prete', 2: 'prete' }, 3), t)).toMatchObject({ etat: 'partielle', pretes: 2, aMetrer: 3 })
+    expect(avancementDuJeu(jeu({}, 2), t).etat).toBe('aucune')
   })
 })
 

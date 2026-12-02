@@ -31,7 +31,16 @@
  * fin d'un tour, si l'on n'est pas sur l'espace Métrés du dossier, le serveur
  * envoie la notification « Analyse terminée » (la cloche, et le push).
  *
- * Coût : chaque lot est un appel au modèle des plans. Rien ne repart sans
+ * Avant le premier lot, une lecture d'ensemble : toutes les feuilles du
+ * dossier, en résolution réduite et avec leur texte vectoriel, pour que l'IA
+ * comprenne le bâtiment en trois dimensions (un angle arrondi en plan est une
+ * courbe sur deux façades, une fenêtre du plan existe sur sa façade). Cette
+ * description se range avec les feuilles et part avec chaque lot, qui métre
+ * ses feuilles en cohérence avec elle. Elle ne se refait que si le jeu de
+ * feuilles change.
+ *
+ * Coût : chaque lot est un appel au modèle des plans, la lecture d'ensemble
+ * un de plus par jeu de feuilles. Rien ne repart sans
  * qu'on l'ait demandé : une feuille déjà analysée ne se relance que par
  * « Relancer », une feuille en erreur attend qu'on la relance, et une
  * analyse perdue en route n'est reprise qu'une fois (feuilles.ts).
@@ -39,15 +48,15 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, ApiError, type CorpsMajPlan, type ResultatAnalyseServeur } from '@/lib/api'
-import type { ApiPlan, ApiProject, ApiDiagnostic, FeuillePlan, FeuillesPlan, PlanAnnotation } from '@/lib/api-types'
+import type { ApiPlan, ApiProject, ApiDiagnostic, FeuillePlan, FeuillesPlan, LectureDuBatiment, PlanAnnotation } from '@/lib/api-types'
 import { propositionsDeLAnalyse, validerProposition, validerRepere } from '@/lib/plans/analyse-ia'
 import {
-  PAGES_PAR_LOT, VIDE, apresUnePerte, appliquerAnalyse, ordonnerPlans, completerBatiment, corrigerFeuille, echellesAPoser, enAttente, enCoursParTache,
+  PAGES_PAR_LOT, VIDE, apresUnePerte, appliquerAnalyse, ordonnerPlans, completerBatiment, corrigerFeuille, echellesAPoser, ecarterFeuilles, enAttente, enCoursParTache,
   estPdf, etatAnalyse, feuilleDe, mettreEnCours, mettreEnErreur, mettreEnFile, nomProvisoire, nombreDePages, poserDansLaTable, prochainLot,
   retirerDeLaFile, type FeuilleEnFile, type RefFeuille,
 } from '@/lib/plans/feuilles'
 import { echelleDePage } from '@/lib/plan-quantites'
-import { preparerPages, type PageAEnvoyer } from '@/components/plans/analyse'
+import { preparerApercus, preparerPages, type PageAEnvoyer } from '@/components/plans/analyse'
 
 /**
  * Ce que l'éditeur ouvert expose à l'espace de travail : son plan, de quoi lui
@@ -70,7 +79,7 @@ export interface OuvrageEnvoye { id: string; cfcCode: string | null; libelle: st
 
 export interface EtatFile {
   /** Le lot qui tourne : son plan, ses pages, et l'étape. */
-  lot: { planId: string; pages: number[]; etape: 'preparation' | 'analyse'; depuis: number } | null
+  lot: { planId: string; pages: number[]; etape: 'lecture' | 'preparation' | 'analyse'; depuis: number } | null
   /** La file s'est arrêtée d'elle-même, et pourquoi. */
   pause: string | null
   /** Change à chaque écriture : de quoi redessiner les écrans abonnés. */
@@ -95,6 +104,10 @@ export interface AnalyseDuDossier {
 const DEJA_EN_COURS = /déjà en cours/i
 /** Échecs de suite avant que la file ne se mette en pause : un réseau coupé ne doit pas tout passer en erreur. */
 const ECHECS_AVANT_PAUSE = 2
+/** Attentes de 20 s au plus quand une autre lecture d'ensemble du compte tourne : de quoi la laisser finir. */
+const ATTENTES_DE_LECTURE = 15
+/** Feuilles au plus dans une lecture d'ensemble (la limite du serveur, batiment-plans.ts). */
+const MAX_FEUILLES_LECTURE = 30
 
 const attendre = (ms: number, signal?: AbortSignal) => new Promise<void>((ok) => {
   const t = setTimeout(ok, ms)
@@ -127,6 +140,8 @@ export class MoteurMetres {
   /** La tâche du lot en cours, pour l'arrêter aussi sur le serveur. */
   private enVol: { planId: string; tache: string } | null = null
   private echecsDeSuite = 0
+  /** La lecture d'ensemble a été tentée dans ce tour : un échec ne la relance pas avant chaque lot. */
+  private lectureTentee = false
 
   constructor(projectId: string) {
     this.projectId = projectId
@@ -216,6 +231,99 @@ export class MoteurMetres {
       }
     }
     return sortie
+  }
+
+  // ---------------------------------------------------------------- lecture d'ensemble
+
+  /** La lecture d'ensemble du dossier : la plus récente rangée avec les feuilles de ses plans. */
+  lectureDuBatiment(): LectureDuBatiment | null {
+    let meilleure: LectureDuBatiment | null = null
+    for (const plan of this.plans()) {
+      const b = this.feuillesDe(plan).batiment
+      if (b && (!meilleure || b.le > meilleure.le)) meilleure = b
+    }
+    return meilleure
+  }
+
+  /** Les feuilles qu'une lecture d'ensemble couvre, fichier par fichier : « F1 », pages 1 à 12. */
+  private feuillesALire(): { plan: ApiPlan; repereFichier: string; pages: number[] }[] {
+    const sortie: { plan: ApiPlan; repereFichier: string; pages: number[] }[] = []
+    let total = 0
+    for (const [i, plan] of this.plans().entries()) {
+      const n = nombreDePages(plan, this.feuillesDe(plan)) ?? 0
+      const pages: number[] = []
+      for (let p = 1; p <= n && total < MAX_FEUILLES_LECTURE; p++, total++) pages.push(p)
+      if (pages.length) sortie.push({ plan, repereFichier: `F${i + 1}`, pages })
+    }
+    return sortie
+  }
+
+  private reperesALire(): string[] {
+    return this.feuillesALire().flatMap((x) => (estPdf(x.plan) ? x.pages.map((p) => `${x.repereFichier} p. ${p}`) : [x.repereFichier]))
+  }
+
+  /** La lecture rangée couvre-t-elle exactement les feuilles du dossier ? */
+  private lectureAJour(): boolean {
+    const l = this.lectureDuBatiment()
+    if (!l) return false
+    const attendues = this.reperesALire()
+    return attendues.length === l.feuilles.length && attendues.every((r) => l.feuilles.includes(r))
+  }
+
+  /**
+   * Lit le dossier d'un bloc pour comprendre le bâtiment, et range la
+   * description avec les feuilles de chaque plan. Une feuille seule n'a rien
+   * à croiser : pas de lecture. Un échec n'empêche pas l'analyse : les lots
+   * partent alors sans contexte, comme avant.
+   */
+  private async lireLeBatiment() {
+    const aLire = this.feuillesALire()
+    const nombre = this.reperesALire().length
+    if (nombre < 2 || !aLire.length) return
+    const controle = new AbortController()
+    this.arret = controle
+    this.maj({ lot: { planId: aLire[0].plan.id, pages: Array.from({ length: nombre }, (_, i) => i + 1), etape: 'lecture', depuis: Date.now() } })
+    try {
+      const apercus = await preparerApercus(aLire)
+      if (controle.signal.aborted) return
+      // Une seule lecture à la fois par compte : celle d'un autre dossier finit
+      // en quelques minutes. On attend son tour plutôt que de métrer sans contexte.
+      let r: Awaited<ReturnType<typeof api.plans.lireBatiment>> | null = null
+      for (let essai = 0; essai < ATTENTES_DE_LECTURE && !r; essai++) {
+        try {
+          r = await api.plans.lireBatiment(this.projectId, { pages: apercus }, controle.signal)
+        } catch (e) {
+          if (!(e instanceof ApiError && DEJA_EN_COURS.test(e.message))) throw e
+          await attendre(20_000, controle.signal)
+          if (controle.signal.aborted) return
+        }
+      }
+      if (!r) return
+      if (!r.configured || !r.batiment) return
+      const lecture: LectureDuBatiment = { le: maintenant(), feuilles: apercus.map((a) => a.repere), donnees: r.batiment }
+      // Les feuilles sans rien à métrer (plan de situation, page de garde) sortent de la file, avec leur raison.
+      const parRepere = new Map<string, { planId: string; page: number }>()
+      for (const x of aLire) {
+        if (estPdf(x.plan)) for (const p of x.pages) parRepere.set(`${x.repereFichier} p. ${p}`, { planId: x.plan.id, page: p })
+        else parRepere.set(x.repereFichier, { planId: x.plan.id, page: 1 })
+      }
+      const aEcarter = new Map<string, { page: number; raison: string }[]>()
+      for (const e of r.batiment.ecartees ?? []) {
+        const ref = parRepere.get(e.feuille.trim())
+        if (ref) aEcarter.set(ref.planId, [...(aEcarter.get(ref.planId) ?? []), { page: ref.page, raison: e.raison }])
+      }
+      const le = maintenant()
+      await Promise.all(this.plans().map((p) => this.ecrireFeuilles(p.id, (f) => {
+        const avecLecture = { ...f, batiment: lecture }
+        const siennes = aEcarter.get(p.id)
+        return siennes ? ecarterFeuilles(avecLecture, siennes, le) : avecLecture
+      })))
+    } catch {
+      // Sans lecture d'ensemble, chaque lot se lit seul : l'analyse continue.
+    } finally {
+      if (this.arret === controle) this.arret = null
+      this.maj({ lot: null })
+    }
   }
 
   // ---------------------------------------------------------------- écritures
@@ -459,13 +567,19 @@ export class MoteurMetres {
     this.tourne = true
     this.bilan = { faites: 0, erreurs: 0 }
     this.arrete = false
+    this.lectureTentee = false
     this.maj({ enMarche: true, fin: null })
     try {
       if (!this.repris) {
         this.repris = true
         await this.reprendre()
       }
-      while (!this.etat.pause) {
+      // Le bâtiment se comprend d'abord en entier, puis chaque lot se métre en cohérence avec lui.
+      if (!this.etat.pause && prochainLot(this.feuillesDuJeu(), PAGES_PAR_LOT) && !this.lectureAJour() && !this.lectureTentee) {
+        this.lectureTentee = true
+        await this.lireLeBatiment()
+      }
+      while (!this.etat.pause && !this.arrete) {
         const lot = prochainLot(this.feuillesDuJeu(), PAGES_PAR_LOT)
         if (!lot) break
         await this.traiterLot(lot.planId, lot.pages, null)
@@ -521,6 +635,7 @@ export class MoteurMetres {
         const depart = await api.plans.lancerAnalyse(planId, {
           pages: preparees.map((p) => ({ image: p.image, numero: p.rendue.numero, largeurPt: p.rendue.largeurPagePt, hauteurPt: p.rendue.hauteurPagePt })),
           ouvrages: this.ouvrages,
+          batiment: this.lectureDuBatiment()?.donnees ?? null,
         })
         if (!depart.configured || !depart.enCours) {
           await this.ecrireFeuilles(planId, (f) => mettreEnFile(f, pages, depuis))

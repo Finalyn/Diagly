@@ -26,6 +26,8 @@ import {
 import { cn } from '@/lib/utils'
 import { ChoixOuvrage } from '@/components/plans/ChoixOuvrage'
 import { CLASSIFICATIONS, quantiteLisible, type CleClassification, type PanneauQuantites as Panneau, type QuantiteDerivee } from '@/lib/plans/quantites'
+import type { SectionNomenclature } from '@/lib/plans/nomenclature'
+import type { UniteRecap } from '@/lib/plans/recapitulatif'
 import { CATEGORIES_SIA416, MENTION_SIA416, NOMS_SIA416, type CategorieSia416, type Sia416 } from '@/lib/plans/sia416'
 import { NOMS_CONFIANCE } from '@/lib/plans/analyse-ia'
 import {
@@ -72,10 +74,12 @@ function triSuivant(actuel: EtatTableau['tri'], colonne: ColonneTri): EtatTablea
 const champ = 'h-9 rounded-lg border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-primary pointer-coarse:h-11'
 
 export function TableauMetres({
-  projectId, panneau, lignes, regroupement, onRegroupement, feuille, onToutLeJeu, etat, onEtat, choisie, actions,
+  projectId, panneau, nomenclature, lignes, regroupement, onRegroupement, feuille, onToutLeJeu, etat, onEtat, choisie, actions,
 }: {
   projectId: string
   panneau: Panneau
+  /** Les quantités validées par façade et par niveau, comme la feuille de métré des pros. */
+  nomenclature: SectionNomenclature[]
   lignes: LigneTableau[]
   regroupement: Regroupement
   onRegroupement: (r: Regroupement) => void
@@ -141,8 +145,27 @@ export function TableauMetres({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {/* Recherche, regroupement, filtres. */}
+      {/* La vue, puis la recherche, le regroupement et les filtres des formes. */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
+        <div className="flex rounded-lg bg-muted p-0.5" role="group" aria-label="Vue du tableau">
+          {([['nomenclature', 'Nomenclature'], ['formes', 'Formes']] as const).map(([cle, libelle]) => (
+            <button
+              key={cle}
+              onClick={() => onEtat((x) => ({ ...x, mode: cle }))}
+              aria-pressed={etat.mode === cle}
+              className={cn('rounded-md px-3 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11',
+                etat.mode === cle ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+            >
+              {libelle}
+            </button>
+          ))}
+        </div>
+        {etat.mode === 'nomenclature' ? (
+          <p className="ml-auto text-xs text-muted-foreground">
+            Les quantités validées, étages identiques compris
+            {panneau.aValider > 0 && <span className="text-teal-700"> · {panneau.aValider} forme{panneau.aValider > 1 ? 's' : ''} à valider, hors totaux</span>}
+          </p>
+        ) : (<>
         <label className="relative min-w-[12rem] flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -198,10 +221,11 @@ export function TableauMetres({
           {vue.nombre} forme{vue.nombre > 1 ? 's' : ''}
           {vue.aValider > 0 && <span className="text-teal-700"> · {vue.aValider} à valider, hors totaux</span>}
         </p>
+        </>)}
       </div>
 
       {/* Les lignes cochées : un geste pour toutes. */}
-      {cochees.length > 0 && (
+      {etat.mode === 'formes' && cochees.length > 0 && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-sky-50 px-3 py-2 text-sm text-sky-950" role="toolbar" aria-label="Lignes sélectionnées">
           {confirmerSuppression ? (
             <>
@@ -254,7 +278,9 @@ export function TableauMetres({
       )}
 
       <div ref={conteneur} className="min-h-0 flex-1 overflow-auto overscroll-contain pb-[var(--safe-bottom)]">
-        {lignes.length === 0 ? (
+        {etat.mode === 'nomenclature' ? (
+          <TableNomenclature sections={nomenclature} />
+        ) : lignes.length === 0 ? (
           <p className="m-4 rounded-xl border border-dashed px-3 py-8 text-center text-sm text-muted-foreground">
             Rien de mesuré pour l’instant. Les zones proposées par l’IA, celles que vous tracez et les éléments comptés s’affichent ici, une ligne par forme.
           </p>
@@ -331,6 +357,78 @@ export function TableauMetres({
           onFermer={() => setRattacher(null)}
         />
       )}
+    </div>
+  )
+}
+
+const DEUX_DECIMALES = new Intl.NumberFormat('fr-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const ENTIER = new Intl.NumberFormat('fr-CH', { maximumFractionDigits: 0 })
+/** Un chiffre de la nomenclature, sans son unité (elle a sa colonne) : au centième, entier pour ce qui se compte. */
+const chiffre = (v: number, unite: UniteRecap) => (unite === 'pce' ? ENTIER : DEUX_DECIMALES).format(v)
+
+const enTete = 'border-b bg-muted px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground'
+
+/**
+ * La nomenclature du métré, comme l'onglet « Métrés » d'un devis : chaque
+ * élément en ligne, une ligne par quantité, les façades ou les niveaux en
+ * colonnes, puis le total.
+ */
+function TableNomenclature({ sections }: { sections: SectionNomenclature[] }) {
+  if (!sections.length) {
+    return (
+      <p className="m-4 rounded-xl border border-dashed px-3 py-8 text-center text-sm text-muted-foreground">
+        Rien de validé pour l’instant. Les quantités validées s’affichent ici, par façade et par niveau.
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-6 p-3 sm:p-4">
+      {sections.map((s) => (
+        <section key={s.cle}>
+          <h3 className="mb-2 px-1 text-sm font-semibold">{s.titre}</h3>
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-max min-w-full border-separate border-spacing-0 text-[13px]" aria-label={`Nomenclature, ${s.titre.toLowerCase()}`}>
+              <thead>
+                <tr>
+                  <th className={cn(enTete, 'sticky left-0 z-10 min-w-[14rem] border-r text-left')}>Élément</th>
+                  <th className={cn(enTete, 'min-w-[9rem] text-left')}>Quantité</th>
+                  <th className={cn(enTete, 'text-left')}>Unité</th>
+                  {s.colonnes.map((c) => (
+                    <th key={c.cle} className={cn(enTete, 'min-w-[7rem] text-right')}>
+                      {c.nom}
+                      {c.multiplicateur > 1 && <span className="block font-normal normal-case tracking-normal">× {c.multiplicateur} compris</span>}
+                    </th>
+                  ))}
+                  <th className={cn(enTete, 'min-w-[7rem] border-l text-right text-foreground')}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.lignes.map((l, k) => {
+                  const trait = l.premiere && k > 0 && 'border-t'
+                  return (
+                    <tr key={l.cle}>
+                      <td className={cn('sticky left-0 z-10 h-9 border-r bg-background px-3', trait)}>
+                        {l.premiere && (
+                          <span className="flex items-center gap-2 font-semibold">
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: l.couleur }} aria-hidden />
+                            {l.element}
+                          </span>
+                        )}
+                      </td>
+                      <td className={cn('px-3 text-muted-foreground', trait)}>{l.quantite}</td>
+                      <td className={cn('px-3 text-muted-foreground', trait)}>{l.unite}</td>
+                      {l.valeurs.map((v, i) => (
+                        <td key={s.colonnes[i].cle} className={cn('px-3 text-right tabular-nums', trait)}>{v == null ? '' : chiffre(v, l.unite)}</td>
+                      ))}
+                      <td className={cn('border-l px-3 text-right font-semibold tabular-nums', trait)}>{chiffre(l.total, l.unite)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ))}
     </div>
   )
 }

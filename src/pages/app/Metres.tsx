@@ -12,7 +12,7 @@
  * de visite guidée (la bulle n'y tiendrait pas à côté de ce qu'elle montre) :
  * il ouvre le tutoriel.
  */
-import { useMemo } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertCircle, ChevronRight, Compass, GraduationCap, Loader2, MapPin } from 'lucide-react'
@@ -24,29 +24,21 @@ import { useVisite } from '@/stores/visite'
 import { ApercuPlan } from '@/components/plans/ApercuPlan'
 import { DepotPlans } from '@/components/metres/DepotPlans'
 import { ExempleMetres } from '@/components/metres/ExempleMetres'
-import { etatAnalyse, feuillesDe, nombreDePages, ordonnerPlans } from '@/lib/plans/feuilles'
+import { avancementDuJeu, ordonnerPlans } from '@/lib/plans/feuilles'
+import { abonnerAnalyses, instantaneDesAnalyses } from '@/components/metres/moteur'
 
-/** Où en est l'analyse d'un métré, en une pastille. */
-function etatDuMetre(m: ApiMetre): { feuilles: number | null; libelle: string; classe: string } {
-  let total = 0, pretes = 0, enCours = 0, erreurs = 0, inconnu = false
-  for (const plan of m.plans) {
-    const f = feuillesDe(plan)
-    const n = nombreDePages(plan, f)
-    if (!n) { inconnu = true; continue }
-    for (let page = 1; page <= n; page++) {
-      total++
-      const etat = etatAnalyse(plan, f, page)
-      if (etat === 'prete') pretes++
-      else if (etat === 'en_cours' || etat === 'en_file') enCours++
-      else if (etat === 'erreur') erreurs++
-    }
+/** Où en est l'analyse d'un métré, en une pastille ; les feuilles hors métré à part. */
+function etatDuMetre(m: ApiMetre, enMarche: boolean, maintenant: number): { feuilles: number | null; libelle: string; classe: string; horsMetre: number } {
+  const a = avancementDuJeu(m.plans, { enMarche, maintenant })
+  const base = { feuilles: a.feuilles, horsMetre: a.horsMetre }
+  switch (a.etat) {
+    case 'en_cours': return { ...base, libelle: `Analyse en cours · ${a.pretes}/${a.aMetrer}`, classe: 'bg-sky-50 text-sky-700' }
+    case 'interrompue': return { ...base, libelle: `Analyse interrompue · ${a.pretes}/${a.aMetrer}, reprend à l’ouverture`, classe: 'bg-amber-50 text-amber-700' }
+    case 'erreur': return { ...base, libelle: `${a.erreurs} feuille${a.erreurs > 1 ? 's' : ''} en erreur`, classe: 'bg-red-50 text-red-700' }
+    case 'analyse': return { ...base, libelle: 'Analysé', classe: 'bg-emerald-50 text-emerald-700' }
+    case 'partielle': return { ...base, libelle: `Analysé en partie · ${a.pretes}/${a.aMetrer}`, classe: 'bg-amber-50 text-amber-700' }
+    default: return { ...base, libelle: 'Non analysé', classe: 'bg-muted text-muted-foreground' }
   }
-  const feuilles = inconnu ? null : total
-  if (enCours) return { feuilles, libelle: `Analyse en cours · ${pretes}/${total}`, classe: 'bg-sky-50 text-sky-700' }
-  if (erreurs) return { feuilles, libelle: `${erreurs} feuille${erreurs > 1 ? 's' : ''} en erreur`, classe: 'bg-red-50 text-red-700' }
-  if (total && pretes === total) return { feuilles, libelle: 'Analysé', classe: 'bg-emerald-50 text-emerald-700' }
-  if (pretes) return { feuilles, libelle: `Analysé en partie · ${pretes}/${total}`, classe: 'bg-amber-50 text-amber-700' }
-  return { feuilles, libelle: 'Non analysé', classe: 'bg-muted text-muted-foreground' }
 }
 
 export function Metres() {
@@ -54,6 +46,10 @@ export function Metres() {
   const metres = useMemo(() => data?.metres ?? [], [data])
   const telephone = useIsMobile()
   const demarrer = useVisite((s) => s.demarrer)
+  // Les dossiers dont un onglet fait tourner l'analyse, et l'heure d'ouverture de la page :
+  // de quoi dire d'une file immobile qu'elle est interrompue, pas « en cours ».
+  const analyses = useSyncExternalStore(abonnerAnalyses, instantaneDesAnalyses, instantaneDesAnalyses)
+  const [maintenant] = useState(() => Date.now())
   const lien = 'inline-flex h-9 items-center gap-1.5 rounded-xl border border-black/10 bg-white px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted pointer-coarse:min-h-11'
 
   return (
@@ -87,7 +83,15 @@ export function Metres() {
           <ExempleMetres />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {metres.map((m, i) => <CarteMetre key={m.projectId} metre={m} visite={i === 0 ? 'metres-carte' : undefined} />)}
+            {metres.map((m, i) => (
+              <CarteMetre
+                key={m.projectId}
+                metre={m}
+                enMarche={analyses.some((a) => a.projectId === m.projectId && a.enMarche)}
+                maintenant={maintenant}
+                visite={i === 0 ? 'metres-carte' : undefined}
+              />
+            ))}
           </div>
         )}
       </section>
@@ -96,8 +100,8 @@ export function Metres() {
 }
 
 /** `visite` : repère désigné par la visite guidée, posé sur la première carte. */
-function CarteMetre({ metre, visite }: { metre: ApiMetre; visite?: string }) {
-  const etat = etatDuMetre(metre)
+function CarteMetre({ metre, enMarche, maintenant, visite }: { metre: ApiMetre; enMarche: boolean; maintenant: number; visite?: string }) {
+  const etat = etatDuMetre(metre, enMarche, maintenant)
   const premier = ordonnerPlans(metre.plans)[0]
   const aValider = metre.plans.reduce((s, p) => s + p.aValider, 0)
   const documents = metre.plans.length
@@ -117,6 +121,7 @@ function CarteMetre({ metre, visite }: { metre: ApiMetre; visite?: string }) {
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', etat.classe)}>{etat.libelle}</span>
+            {etat.horsMetre > 0 && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{etat.horsMetre} hors métré</span>}
             {aValider > 0 && <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700">{aValider} à valider</span>}
           </div>
           <p className="mt-2 text-xs text-muted-foreground">

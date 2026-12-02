@@ -538,12 +538,21 @@ export interface PlanAnnotation {
    * dans la zone, et sa surface est retirée de celle de la zone.
    */
   trous?: PlanPoint[][]
+  /**
+   * Facteur qui ramène la surface dessinée à la surface réelle, pour une
+   * partie courbe vue de côté sur une élévation : un angle arrondi en quart
+   * de cercle paraît large de son rayon, il en développe 1,57 fois plus.
+   * Absent pour tout ce qui est plan. Toute mesure de la zone en tient compte
+   * (plan-quantites.ts, aireDeLaForme).
+   */
+  developpement?: number
 }
 
 // ---- Analyse d'un plan par l'IA (voir server/src/lib/analyse-plans.ts) ----
 export type TypePageAnalysee = 'plan_etage' | 'elevation' | 'coupe' | 'toiture' | 'situation' | 'autre'
 /** `piece` : un local fermé d'un plan d'étage, avec son nom lu sur le plan. */
-export type TypeZoneIA = 'facade' | 'fenetre' | 'porte' | 'toiture' | 'emprise' | 'dalle' | 'mur' | 'piece' | 'autre'
+/** `garde_corps` et `descente` se tracent en longueur : un garde-corps extérieur, une descente d'eau pluviale. */
+export type TypeZoneIA = 'facade' | 'fenetre' | 'porte' | 'toiture' | 'emprise' | 'dalle' | 'mur' | 'piece' | 'garde_corps' | 'descente' | 'autre'
 export type ConfianceZone = 'haute' | 'moyenne' | 'basse'
 /** Un point en pixels de l'image envoyée au modèle, origine en haut à gauche. */
 export type PointImage = [number, number]
@@ -588,6 +597,8 @@ export interface ZoneAnalysee {
   /** Surface (m²) ou longueur (m) que donnent les cotes imprimées, si elles suffisent. */
   valeurCotee: number | null
   cotes: string | null
+  /** Partie courbe vue de côté : facteur de la surface vue à la surface réelle (1,57 pour un quart de cercle). */
+  developpement?: number | null
   remarque: string | null
 }
 
@@ -651,6 +662,14 @@ export interface PropositionIA {
   couverture: number
   valeurCotee: number | null
   cotes: string | null
+  /** Partie courbe vue de côté : la zone mesure sa surface développée. */
+  developpement?: number | null
+  /**
+   * Ouverture ramenée à ses cotes : le cadre dessiné ne correspondait pas aux
+   * cotes imprimées, et la zone a pris leurs dimensions. Garde la surface du
+   * dessin, pour la montrer.
+   */
+  selonCotes?: { aireDessin: number }
   remarque: string | null
 }
 
@@ -672,7 +691,8 @@ export interface ApiPlan {
 }
 
 // ---- Feuilles d'un plan, outil Métrés (voir server/src/lib/feuilles-plans.ts) ----
-export type StatutAnalyseFeuille = 'en_file' | 'en_cours' | 'prete' | 'erreur'
+/** `ecartee` : une feuille sans rien à métrer (plan de situation, page de garde), mise de côté avec sa raison. */
+export type StatutAnalyseFeuille = 'en_file' | 'en_cours' | 'prete' | 'erreur' | 'ecartee'
 /** Les champs qu'on corrige à la main : une nouvelle analyse ne les écrase pas. */
 export type ChampCorrigeable = 'numero' | 'titre' | 'type' | 'niveau' | 'etagesIdentiques'
 
@@ -727,6 +747,39 @@ export interface FeuillesPlan {
   /** Par numéro de page. */
   pages: Record<string, FeuillePlan>
   lots?: LotAnalyse[]
+  /**
+   * La lecture d'ensemble du dossier : le bâtiment compris en trois
+   * dimensions sur toutes ses feuilles, remis à chaque lot pour que ce qu'on
+   * voit sur une vue se retrouve sur les autres (server/src/lib/batiment-plans.ts).
+   */
+  batiment?: LectureDuBatiment | null
+}
+
+/** La lecture d'ensemble, telle que l'outil Métrés la range avec les feuilles. */
+export interface LectureDuBatiment {
+  /** Date ISO de la lecture. */
+  le: string
+  /** Les feuilles lues, « F1 p. 3 » : fichier 1, page 3. */
+  feuilles: string[]
+  donnees: BatimentCompris
+}
+
+/** Le bâtiment compris sur tout le jeu de plans (forme validée par le serveur). */
+export interface BatimentCompris {
+  /** Les feuilles sans rien à métrer, repérées à la lecture d'ensemble : « F1 p. 6 », « plan de situation ». */
+  ecartees?: { feuille: string; raison: string }[]
+  resume: string | null
+  niveaux: { nom: string; altitude: number | null; hauteur: number | null }[]
+  corps: { nom: string; description: string | null }[]
+  angles: { position: string; forme: 'vif' | 'arrondi' | 'pan_coupe'; rayon: number | null; aGaucheDe: string | null; aDroiteDe: string | null }[]
+  facades: { nom: string; feuille: string | null; longueur: number | null; hauteur: number | null; description: string | null }[]
+  ouvertures: { facade: string; niveau: string | null; nombre: number; genre: string | null; cotes: string | null; dansAngle: boolean }[]
+  balcons: { facade: string | null; niveau: string | null; gardeCorps: number | null }[]
+  gardeCorps: { ou: string; nombre: number; longueur: number | null }[]
+  descentes: { ou: string; nombre: number; longueur: number | null }[]
+  escalier: string | null
+  toiture: string | null
+  aVerifier: string[]
 }
 
 /** Un plan tel que la liste des Métrés le décrit : sans ses annotations. */

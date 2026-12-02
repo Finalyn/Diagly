@@ -31,11 +31,22 @@ export function airePolygone(pts: PlanPoint[]): number {
 /**
  * Surface d'une zone, découpes retirées, en pixels carrés. Une découpe qui
  * déborde de sa zone ne peut pas la rendre négative.
+ *
+ * Une partie courbe vue de côté (un angle arrondi sur une élévation) porte
+ * son facteur de développement : la surface rendue est la surface réelle,
+ * pas celle qu'on voit sur le dessin. Toutes les mesures passent par ici,
+ * panneau, tableau, export et report compris : elles concordent.
  */
-export function aireDeLaForme(a: Pick<PlanAnnotation, 'points' | 'trous'>): number {
+export function aireDeLaForme(a: Pick<PlanAnnotation, 'points' | 'trous' | 'developpement'>): number {
   const brute = airePolygone(a.points)
   const trous = (a.trous ?? []).reduce((s, t) => s + airePolygone(t), 0)
-  return Math.max(0, brute - trous)
+  return Math.max(0, brute - trous) * facteurDeDeveloppement(a)
+}
+
+/** Le facteur de développement d'une zone, 1 pour tout ce qui est plan. */
+export function facteurDeDeveloppement(a: Pick<PlanAnnotation, 'developpement'>): number {
+  const f = a.developpement
+  return f != null && Number.isFinite(f) && f > 1 && f <= 1.6 ? f : 1
 }
 
 /** Longueur d'une polyligne ouverte, en pixels. */

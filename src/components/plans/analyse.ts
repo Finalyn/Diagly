@@ -118,7 +118,78 @@ async function preparerPdf(plan: ApiPlan, numeros: number[], progres: (fait: num
   return sortie
 }
 
-async function preparerImage(plan: ApiPlan): Promise<PageAEnvoyer[]> {
+// ---------------------------------------------------------------- lecture d'ensemble
+
+/** Grand côté d'une feuille pour la lecture d'ensemble : de quoi voir le dessin, le texte vectoriel donne les cotes. */
+const GRAND_COTE_APERCU = 1600
+/** Le texte d'une feuille, au plus : le serveur en admet le double. */
+const MAX_TEXTE_APERCU = 6000
+
+export interface ApercuAEnvoyer {
+  image: Blob
+  /** « F1 p. 3 » : fichier 1, page 3. */
+  repere: string
+  nom: string
+  largeurPt: number | null
+  hauteurPt: number | null
+  textes: string | null
+}
+
+interface TexteDePdf { str?: string; transform?: number[] }
+
+/**
+ * Les feuilles d'un dossier, pour la lecture d'ensemble : chaque page en
+ * résolution réduite (JPEG), avec son texte vectoriel quand c'est un PDF,
+ * une ligne par texte, « x% y% texte », de haut en bas. Les cotes y sont
+ * exactes, même trop petites pour l'image.
+ */
+export async function preparerApercus(feuilles: { plan: ApiPlan; repereFichier: string; pages: number[] }[]): Promise<ApercuAEnvoyer[]> {
+  const sortie: ApercuAEnvoyer[] = []
+  for (const { plan, repereFichier, pages } of feuilles) {
+    if (plan.mimeType !== 'application/pdf') {
+      const [p] = await preparerImage(plan, GRAND_COTE_APERCU)
+      sortie.push({ image: p.image, repere: repereFichier, nom: plan.name, largeurPt: null, hauteurPt: null, textes: null })
+      continue
+    }
+    const buf = await (await fetch(api.plans.fileUrl(plan))).arrayBuffer()
+    const pdfjsLib = await loadPdfjs()
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise
+    for (const numero of pages) {
+      const page = await pdf.getPage(numero)
+      const base = page.getViewport({ scale: 1 })
+      const unite = (page as unknown as { userUnit?: number }).userUnit ?? 1
+      const k = GRAND_COTE_APERCU / Math.max(base.width, base.height)
+      const vue = page.getViewport({ scale: k })
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.floor(vue.width)
+      canvas.height = Math.floor(vue.height)
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      await page.render({ canvasContext: ctx, viewport: vue }).promise
+      const image = await enBlob(canvas, 'image/jpeg', 0.85)
+      let textes: string | null = null
+      try {
+        const items = (await page.getTextContent()).items as TexteDePdf[]
+        const lignes = items
+          .filter((t) => t.str?.trim() && t.transform)
+          .map((t) => {
+            const [x, y] = base.convertToViewportPoint(t.transform![4], t.transform![5])
+            return { x: Math.round((x / base.width) * 100), y: Math.round((y / base.height) * 100), t: t.str!.replace(/\s+/g, ' ').trim() }
+          })
+          .sort((a, b) => a.y - b.y || a.x - b.x)
+          .map((l) => `${l.x}% ${l.y}% ${l.t}`)
+        textes = lignes.join('\n').slice(0, MAX_TEXTE_APERCU) || null
+      } catch {
+        textes = null
+      }
+      sortie.push({ image, repere: `${repereFichier} p. ${numero}`, nom: plan.name, largeurPt: base.width * unite, hauteurPt: base.height * unite, textes })
+    }
+  }
+  return sortie
+}
+
+async function preparerImage(plan: ApiPlan, grandCoteMax?: number): Promise<PageAEnvoyer[]> {
   const img = new Image()
   img.crossOrigin = 'anonymous'
   await new Promise<void>((ok, ko) => {
@@ -130,7 +201,9 @@ async function preparerImage(plan: ApiPlan): Promise<PageAEnvoyer[]> {
   const s = Math.min(1, LARGEUR_CANEVAS / img.width)
   const largeurCanevas = Math.round(img.width * s)
   const hauteurCanevas = Math.round(img.height * s)
-  const taille = dimensionsPourLeModele(img.width, img.height, false)
+  const pleine = dimensionsPourLeModele(img.width, img.height, false)
+  const k = grandCoteMax ? Math.min(1, grandCoteMax / Math.max(pleine.largeur, pleine.hauteur)) : 1
+  const taille = { largeur: Math.max(1, Math.floor(pleine.largeur * k)), hauteur: Math.max(1, Math.floor(pleine.hauteur * k)) }
   const canvas = document.createElement('canvas')
   canvas.width = taille.largeur
   canvas.height = taille.hauteur

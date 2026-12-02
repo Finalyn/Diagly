@@ -19,6 +19,7 @@
  */
 import type { PlanAnnotation } from '../api-types'
 import type { UniteRecap } from './recapitulatif'
+import type { SectionNomenclature } from './nomenclature'
 import type { ClassificationQ, InstanceQ, PanneauQuantites } from './quantites'
 import { CATEGORIES_SIA416, MENTION_SIA416, NOMS_SIA416, type Sia416 } from './sia416'
 
@@ -57,12 +58,21 @@ export interface LigneSiaExport {
   estTotal: boolean
 }
 
+/** Une section de la nomenclature : ses colonnes (façades ou niveaux) et une ligne par quantité d'élément. */
+export interface SectionNomenclatureExport {
+  titre: string
+  colonnes: string[]
+  lignes: { element: string; quantite: string; unite: UniteRecap; valeurs: (number | null)[]; total: number }[]
+}
+
 export interface ExportMetres {
   batiment: string
   adresse: string
   /** Date du jour, au format suisse. */
   le: string
   mention: string
+  /** Le tableau croisé des pros : chaque élément par façade et par niveau. */
+  nomenclature?: SectionNomenclatureExport[]
   recapitulatif: LigneRecapExport[]
   detail: LigneDetailExport[]
   sia416: LigneSiaExport[]
@@ -122,6 +132,8 @@ export function exportDuMetre(
     feuille: (planId: string, page: number) => string
     /** La forme d'origine, pour dire sa provenance. */
     annotation: (planId: string, id: string) => PlanAnnotation | null
+    /** La nomenclature du métré (nomenclature.ts), en tête du classeur. */
+    nomenclature?: SectionNomenclature[]
     date?: Date
   },
 ): ExportMetres {
@@ -155,6 +167,7 @@ export function exportDuMetre(
     grandeur(e.nom, e.multiplicateur, 'SC, surface de construction', e.sc, 'SP moins SN')
     for (const c of CATEGORIES_SIA416) grandeur(e.nom, e.multiplicateur, `${c}, ${NOMS_SIA416[c].toLowerCase()}`, e.categories[c])
     if (e.nonAffectee > 0) grandeur(e.nom, e.multiplicateur, 'Pièces non affectées', e.nonAffectee, 'à affecter')
+    if (e.horsEmprise > 0) grandeur(e.nom, e.multiplicateur, 'Pièces hors emprise', e.horsEmprise, 'ni en SN ni en SP')
   }
   const t = sia.total
   grandeur('Total', 0, 'SP, surface de plancher', t.sp, t.sp == null ? 'un étage sans emprise ni dalle' : null, true)
@@ -163,12 +176,25 @@ export function exportDuMetre(
   grandeur('Total', 0, 'SU, surface utile (SUP + SUS)', t.su, null, true)
   for (const c of CATEGORIES_SIA416) grandeur('Total', 0, `${c}, ${NOMS_SIA416[c].toLowerCase()}`, t.categories[c], null, true)
   if (t.nonAffectee > 0) grandeur('Total', 0, 'Pièces non affectées', t.nonAffectee, 'à affecter', true)
+  if (t.horsEmprise > 0) grandeur('Total', 0, 'Pièces hors emprise', t.horsEmprise, 'ni en SN ni en SP', true)
 
   return {
     batiment: contexte.batiment,
     adresse: contexte.adresse,
     le: new Intl.DateTimeFormat('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(contexte.date ?? new Date()),
     mention: MENTION_SIA416,
+    ...(contexte.nomenclature?.length
+      ? {
+          nomenclature: contexte.nomenclature.map((s) => ({
+            titre: s.titre,
+            colonnes: s.colonnes.map((c) => (c.multiplicateur > 1 ? `${c.nom} (× ${c.multiplicateur} compris)` : c.nom)),
+            lignes: s.lignes.map((l) => ({
+              element: l.premiere ? l.element : '', quantite: l.quantite, unite: l.unite,
+              valeurs: l.valeurs.map((v) => (v == null ? null : arrondi2(v))), total: arrondi2(l.total),
+            })),
+          })),
+        }
+      : {}),
     recapitulatif,
     detail,
     sia416: lignesSia,

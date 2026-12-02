@@ -40,6 +40,7 @@ export const NOMS_STATUTS: Record<StatutAnalyseFeuille | 'aucune', string> = {
   en_cours: 'Analyse en cours',
   prete: 'Analysée',
   erreur: 'Erreur',
+  ecartee: 'Hors métré',
 }
 
 /** Une feuille du jeu : un plan et une de ses pages. */
@@ -97,6 +98,66 @@ export function etatAnalyse(plan: Pick<ApiPlan, 'mimeType' | 'annotations'>, f: 
   const statut = feuilleDe(f, page).analyse?.statut
   if (statut) return statut
   return porteUneAnalyse(plan.annotations ?? [], page, estPdf(plan)) ? 'prete' : 'aucune'
+}
+
+/**
+ * Sans un onglet qui la fait tourner, une analyse dont rien n'a bougé depuis
+ * ce délai s'est arrêtée en route (onglet fermé, serveur redémarré). Un lot
+ * dure quelques minutes, la lecture d'ensemble aussi : dix minutes de silence
+ * ne laissent pas de doute.
+ */
+export const SILENCE_D_UNE_ANALYSE_ARRETEE = 10 * 60_000
+
+/** Où en est l'analyse d'un jeu de plans, pour sa carte dans la liste des métrés. */
+export interface AvancementDuJeu {
+  /** Les feuilles du jeu, hors métré comprises ; null tant qu'un document n'a pas livré son nombre de pages. */
+  feuilles: number | null
+  /** Les feuilles à métrer : sans celles mises hors métré (un plan de situation). */
+  aMetrer: number
+  pretes: number
+  horsMetre: number
+  erreurs: number
+  /**
+   * `en_cours` : une analyse tourne ; `interrompue` : des feuilles attendent
+   * encore, mais plus rien ne bouge, et elles reprendront à l'ouverture du
+   * dossier ; `analyse` : toutes les feuilles à métrer sont prêtes.
+   */
+  etat: 'en_cours' | 'interrompue' | 'erreur' | 'analyse' | 'partielle' | 'aucune'
+}
+
+/**
+ * L'avancement d'un jeu : une feuille hors métré n'est pas une feuille qui
+ * manque, et une file que plus rien ne fait avancer n'est pas « en cours ».
+ * `enMarche` : un onglet fait tourner l'analyse de ce dossier.
+ */
+export function avancementDuJeu(
+  plans: Pick<ApiPlan, 'mimeType' | 'annotations' | 'feuilles'>[],
+  options: { enMarche: boolean; maintenant: number },
+): AvancementDuJeu {
+  let total = 0, pretes = 0, attente = 0, erreurs = 0, horsMetre = 0, inconnu = false, dernier = 0
+  for (const plan of plans) {
+    const f = feuillesDe(plan)
+    const n = nombreDePages(plan, f)
+    if (!n) { inconnu = true; continue }
+    for (let page = 1; page <= n; page++) {
+      total++
+      const etat = etatAnalyse(plan, f, page)
+      if (etat === 'prete') pretes++
+      else if (etat === 'ecartee') horsMetre++
+      else if (etat === 'en_cours' || etat === 'en_file') attente++
+      else if (etat === 'erreur') erreurs++
+      const depuis = Date.parse(feuilleDe(f, page).analyse?.depuis ?? '')
+      if (Number.isFinite(depuis)) dernier = Math.max(dernier, depuis)
+    }
+  }
+  const aMetrer = total - horsMetre
+  const etat: AvancementDuJeu['etat'] = attente
+    ? (options.enMarche || options.maintenant - dernier < SILENCE_D_UNE_ANALYSE_ARRETEE ? 'en_cours' : 'interrompue')
+    : erreurs ? 'erreur'
+      : aMetrer && pretes === aMetrer ? 'analyse'
+        : pretes ? 'partielle'
+          : 'aucune'
+  return { feuilles: inconnu ? null : total, aMetrer, pretes, horsMetre, erreurs, etat }
 }
 
 /**
@@ -221,18 +282,24 @@ export function appliquerAnalyse(f: FeuillesPlan, r: ResultatPourLesFeuilles): F
     const ecartees = r.ecartees
       .filter((e) => e.page === numero || (e.page == null && numero === r.numeros[0]))
       .slice(0, ECARTEES_GARDEES)
+    // Un plan de situation n'a rien à métrer : la feuille sort du métré, sans
+    // échelle à poser, avec la raison qui le dit.
+    const type = garde('type', lue?.type ?? x.type ?? null)
+    const ecartee = type === 'situation'
     const sortie: FeuillePlan = {
       ...x,
       numero: garde('numero', lue?.feuille ?? x.numero ?? null),
       titre: garde('titre', lue?.titre ?? x.titre ?? null),
-      type: garde('type', lue?.type ?? x.type ?? null),
+      type,
       niveau: garde('niveau', lue ? lue.niveau ?? null : x.niveau ?? null),
       etagesIdentiques: garde('etagesIdentiques', lue ? lue.etagesIdentiques ?? null : x.etagesIdentiques ?? null),
       orientation: lue?.orientation ?? x.orientation ?? null,
-      echelle: r.echelles.find((e) => e.page === numero) ?? null,
+      echelle: ecartee ? null : r.echelles.find((e) => e.page === numero) ?? null,
       remarque: lue?.remarque ?? null,
       ecartees,
-      analyse: { statut: 'prete', depuis: r.le },
+      analyse: ecartee
+        ? { statut: 'ecartee', depuis: r.le, message: RAISON_SITUATION }
+        : { statut: 'prete', depuis: r.le },
     }
     if (r.sansGeometrie.includes(numero)) sortie.sansGeometrie = true
     else delete sortie.sansGeometrie
@@ -243,6 +310,34 @@ export function appliquerAnalyse(f: FeuillesPlan, r: ResultatPourLesFeuilles): F
   const lot: LotAnalyse = { pages: r.numeros, le: r.le, comptages: r.comptages, remarques: r.remarques }
   const autres = (f.lots ?? []).filter((l) => !l.pages.some((p) => r.numeros.includes(p)))
   return { ...suite, lots: [...autres, lot].slice(-LOTS_GARDES) }
+}
+
+/** Ce que dit une feuille mise hors du métré parce que c'est un plan de situation. */
+export const RAISON_SITUATION = 'Plan de situation : rien à métrer, écarté du métré.'
+
+/**
+ * Des feuilles mises hors du métré avant d'être analysées : la lecture
+ * d'ensemble a vu qu'elles n'ont rien à mesurer (plan de situation, page de
+ * garde, légende). Elles sortent de la file, sans échelle, avec leur raison.
+ * Une feuille déjà analysée, ou corrigée à la main, ne bouge pas.
+ */
+export function ecarterFeuilles(f: FeuillesPlan, ecartees: { page: number; raison: string }[], depuis: string): FeuillesPlan {
+  const raisons = new Map(ecartees.map((e) => [e.page, e.raison]))
+  const visees = [...raisons.keys()].filter((page) => {
+    const x = feuilleDe(f, page)
+    return (x.analyse?.statut ?? 'aucune') !== 'prete' && !(x.corrige ?? []).includes('type')
+  })
+  if (!visees.length) return f
+  return avecPages(f, visees, (x, page) => {
+    const raison = raisons.get(page)!
+    const message = `${raison.charAt(0).toUpperCase()}${raison.slice(1)} : rien à métrer, écartée du métré.`
+    return {
+      ...x,
+      ...(/situation|cadastr/i.test(raison) && !x.type ? { type: 'situation' as const } : {}),
+      echelle: null,
+      analyse: { statut: 'ecartee', depuis, message },
+    }
+  })
 }
 
 /** Le lot qui a analysé cette page, s'il est encore gardé. */
@@ -330,6 +425,7 @@ export function echellesAPoser(
   for (const [cle, x] of Object.entries(f.pages)) {
     const page = Number(cle)
     const e = x.echelle
+    if (x.analyse?.statut === 'ecartee' || x.type === 'situation') continue
     if (!e || !e.pxParM || !(e.pxParM > 0)) continue
     if (e.statut === 'conflit' || e.statut === 'aucune') continue
     if (options.seulementVerifiees && e.statut !== 'verifiee') continue

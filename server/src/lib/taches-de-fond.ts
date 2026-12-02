@@ -109,6 +109,18 @@ export class TachesDeFond<T> {
    * l'enregistrement de ce numéro, c'est par ici qu'il la retrouve, au lieu
    * d'en relancer (et d'en payer) une seconde.
    */
+  /**
+   * La tâche de ce sujet encore en cours pour ce compte, s'il y en a une : une
+   * deuxième demande identique la rejoint au lieu d'échouer (une lecture
+   * d'ensemble relancée par un onglet rouvert, par exemple).
+   */
+  enCours(proprietaire: string, sujet: string | null): string | null {
+    for (const [id, t] of this.taches) {
+      if (t.proprietaire === proprietaire && t.sujet === sujet && t.etat === "en_cours") return id;
+    }
+    return null;
+  }
+
   derniere(proprietaire: string, sujet: string | null): string | null {
     this.oublierLesVieilles();
     let trouvee: string | null = null;

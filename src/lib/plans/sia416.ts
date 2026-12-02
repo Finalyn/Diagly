@@ -90,6 +90,8 @@ export interface PieceSia416 {
   surface: number
   /** L'affectation choisie à la main, qui l'emporte sur les mots-clés. */
   affectation?: CategorieSia416 | null
+  /** Hors de toutes les emprises de la feuille : une annexe dont l'emprise manque. */
+  horsEmprise?: boolean
 }
 
 /** Ce qu'une feuille d'étage apporte. */
@@ -124,6 +126,8 @@ export interface EtageSia416 {
   su: number
   categories: Categories
   nonAffectee: number
+  /** Pièces hors de l'emprise, en m² : ni dans la SN, ni dans la SP. */
+  horsEmprise: number
   pieces: PieceAffectee[]
   alertes: string[]
 }
@@ -136,6 +140,7 @@ export interface TotalSia416 {
   su: number
   categories: Categories
   nonAffectee: number
+  horsEmprise: number
 }
 
 export interface Sia416 {
@@ -156,28 +161,38 @@ export function etageSia416(e: EntreeEtageSia416): EtageSia416 {
     const categorie = choisie ?? affectationParDefaut(p.nom)
     return { ...p, categorie, parDefaut: !choisie && categorie != null }
   })
+  // Une pièce hors de l'emprise (une annexe dont l'emprise n'est pas tracée)
+  // n'est pas dans la SP : la compter dans la SN fausserait la SC, qui est
+  // leur différence. Elle reste listée, avec une alerte.
+  const dedans = pieces.filter((p) => !p.horsEmprise)
+  const dehors = pieces.filter((p) => p.horsEmprise)
+  const horsEmprise = somme(dehors.map((p) => p.surface))
   const categories = zero()
   let nonAffectee = 0
-  for (const p of pieces) {
+  for (const p of dedans) {
     if (p.categorie) categories[p.categorie] += p.surface
     else nonAffectee += p.surface
   }
-  const sn = somme(pieces.map((p) => p.surface))
+  const sn = somme(dedans.map((p) => p.surface))
   const sourceSp = e.emprises.length ? 'emprise' : e.dalles.length ? 'dalle' : null
   const sp = sourceSp === 'emprise' ? somme(e.emprises) : sourceSp === 'dalle' ? somme(e.dalles) : null
   const alertes: string[] = []
   if (sp == null && pieces.length) alertes.push('Pas d’emprise ni de dalle : SP et SC inconnues.')
   if (sourceSp === 'dalle') alertes.push('SP prise sur la dalle : vérifiez qu’elle est mesurée au nu extérieur.')
   if (sp != null && sn > sp + 1e-9) alertes.push(`SN (${fr2(sn)} m²) dépasse SP (${fr2(sp)} m²) : une pièce déborde, ou l’emprise est incomplète.`)
+  if (dehors.length) {
+    const noms = dehors.map((p) => `${p.nom} (${fr2(p.surface)} m²)`).join(', ')
+    alertes.push(`${dehors.length > 1 ? `${dehors.length} pièces hors` : 'Une pièce hors'} de l’emprise, ni dans la SN ni dans la SP : ${noms}. Tracez l’emprise de cette annexe pour la compter.`)
+  }
   if (nonAffectee > 0) {
-    const n = pieces.filter((p) => !p.categorie).length
+    const n = dedans.filter((p) => !p.categorie).length
     alertes.push(`${n} pièce${n > 1 ? 's' : ''} sans affectation : choisissez sa catégorie.`)
   }
   return {
     cle: e.cle, nom: e.nom, multiplicateur: e.multiplicateur,
     sp, sourceSp, sn, sc: sp == null ? null : sp - sn,
     su: categories.SUP + categories.SUS,
-    categories, nonAffectee, pieces, alertes,
+    categories, nonAffectee, horsEmprise, pieces, alertes,
   }
 }
 
@@ -190,7 +205,7 @@ export function surfacesSia416(entrees: EntreeEtageSia416[]): Sia416 {
   const etages = entrees
     .filter((e) => e.pieces.length || e.emprises.length || e.dalles.length)
     .map(etageSia416)
-  const total: TotalSia416 = { sp: 0, sn: 0, sc: 0, su: 0, categories: zero(), nonAffectee: 0 }
+  const total: TotalSia416 = { sp: 0, sn: 0, sc: 0, su: 0, categories: zero(), nonAffectee: 0, horsEmprise: 0 }
   for (const e of etages) {
     const k = e.multiplicateur
     total.sp = total.sp == null || e.sp == null ? null : total.sp + e.sp * k
@@ -198,6 +213,7 @@ export function surfacesSia416(entrees: EntreeEtageSia416[]): Sia416 {
     total.sn += e.sn * k
     total.su += e.su * k
     total.nonAffectee += e.nonAffectee * k
+    total.horsEmprise += e.horsEmprise * k
     for (const c of CATEGORIES_SIA416) total.categories[c] += e.categories[c] * k
   }
   if (!etages.length) { total.sp = null; total.sc = null }

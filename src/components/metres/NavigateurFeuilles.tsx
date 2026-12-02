@@ -16,7 +16,8 @@
  * échelles proposées qui restent, après confirmation.
  */
 import { useState } from 'react'
-import { AlertTriangle, Check, Layers, Loader2, Pencil, Plus, RotateCcw, Ruler, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Check, Layers, Loader2, MoreHorizontal, Pencil, Plus, RotateCcw, Ruler, Trash2, X } from 'lucide-react'
+import { MenuMetres } from '@/components/metres/MenuMetres'
 import { cn } from '@/lib/utils'
 import type { ApiPlan, ChampCorrigeable, FeuillePlan, TypePageAnalysee } from '@/lib/api-types'
 import { useApercusPages, useRenduPlan } from '@/components/plans/rendu'
@@ -55,6 +56,7 @@ const ANALYSES: Record<EtatAnalyse, string> = {
   en_cours: 'bg-sky-50 text-sky-700',
   prete: 'bg-emerald-50 text-emerald-700',
   erreur: 'bg-red-50 text-red-700',
+  ecartee: 'bg-amber-50 text-amber-800',
 }
 
 export function NavigateurFeuilles({ groupes, selection, lectureSeule, etagesDuDossier, onChoisir, onAnalyser, onCorriger, echellesAPoser = 0, onPoserEchelles, onSupprimer }: {
@@ -213,7 +215,7 @@ function CarteFeuille({ vue, repere, nomDuPlan, vignette, choisie, lectureSeule,
     feuille.niveau?.trim() || null,
     mult > 1 ? `× ${mult} étages` : null,
   ].filter(Boolean).join(' · ')
-  const analysable = etat === 'aucune' || etat === 'erreur' || etat === 'prete'
+  const analysable = etat === 'aucune' || etat === 'erreur' || etat === 'prete' || etat === 'ecartee'
 
   return (
     <li
@@ -239,40 +241,42 @@ function CarteFeuille({ vue, repere, nomDuPlan, vignette, choisie, lectureSeule,
             </span>
             <span className="block truncate text-[11px] text-muted-foreground">{description || `Page ${page}`}</span>
           </button>
-          <div className="mt-1 flex flex-wrap gap-1">
-            <Pastille classe={ECHELLES[echelle].classe} titre={ECHELLES[echelle].titre}>
-              {echelle === 'verifiee' && <Check className="h-2.5 w-2.5" />}
-              {echelle === 'incoherente' && <AlertTriangle className="h-2.5 w-2.5" />}
-              {ECHELLES[echelle].libelle}
-            </Pastille>
-            <Pastille classe={ANALYSES[etat]} titre={etat === 'erreur' ? feuille.analyse?.message ?? undefined : undefined}>
-              {etat === 'en_cours' && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
-              {etat === 'erreur' && <AlertTriangle className="h-2.5 w-2.5" />}
-              {NOMS_STATUTS[etat]}
-            </Pastille>
-            {aValider > 0 && <Pastille classe="bg-teal-50 text-teal-700">{aValider} à valider</Pastille>}
-          </div>
+          {/* Seulement ce qui demande quelque chose : une feuille analysée,
+              à l'échelle vérifiée, n'a pas besoin de le dire. */}
+          {(etat !== 'prete' || aValider > 0 || (echelle !== 'verifiee' && echelle !== 'posee')) && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {etat !== 'ecartee' && echelle !== 'verifiee' && echelle !== 'posee' && (
+                <Pastille classe={ECHELLES[echelle].classe} titre={ECHELLES[echelle].titre}>
+                  {echelle === 'incoherente' && <AlertTriangle className="h-2.5 w-2.5" />}
+                  {ECHELLES[echelle].libelle}
+                </Pastille>
+              )}
+              {etat !== 'prete' && (
+                <Pastille classe={ANALYSES[etat]} titre={etat === 'erreur' || etat === 'ecartee' ? feuille.analyse?.message ?? undefined : undefined}>
+                  {etat === 'en_cours' && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                  {(etat === 'erreur' || etat === 'ecartee') && <AlertTriangle className="h-2.5 w-2.5" />}
+                  {NOMS_STATUTS[etat]}
+                </Pastille>
+              )}
+              {aValider > 0 && <Pastille classe="bg-teal-50 text-teal-700">{aValider} à valider</Pastille>}
+            </div>
+          )}
         </div>
         {!lectureSeule && (
-          <div className="flex shrink-0 flex-col gap-0.5">
-            <button
-              onClick={() => setEdition((e) => !e)}
-              className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:p-[15px]"
-              title="Corriger le titre, le type, l’étage"
-              aria-pressed={edition}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            {analysable && onAnalyser && (
-              <button
-                onClick={() => onAnalyser(etat === 'prete')}
-                className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:p-[15px]"
-                title={etat === 'prete' ? 'Relancer l’analyse de cette feuille' : 'Analyser cette feuille'}
-              >
-                {etat === 'prete' ? <RotateCcw className="h-3.5 w-3.5" /> : <MarqueDiagly className="h-3.5 w-3.5" />}
-              </button>
-            )}
-          </div>
+          <MenuMetres
+            discret
+            titre="Actions sur cette feuille"
+            declencheur={<MoreHorizontal className="h-4 w-4" />}
+            actions={[
+              { libelle: 'Corriger le titre, le type, l’étage', icone: <Pencil className="h-4 w-4" />, onClick: () => setEdition(true) },
+              ...(analysable && onAnalyser ? [{
+                libelle: etat === 'prete' ? 'Relancer l’analyse' : etat === 'ecartee' ? 'Analyser quand même' : 'Analyser cette feuille',
+                detail: etat === 'prete' ? 'Les propositions encore à valider seront remplacées' : etat === 'ecartee' ? feuille.analyse?.message ?? undefined : undefined,
+                icone: etat === 'prete' ? <RotateCcw className="h-4 w-4" /> : <MarqueDiagly className="h-4 w-4" />,
+                onClick: () => onAnalyser(etat === 'prete'),
+              }] : []),
+            ]}
+          />
         )}
       </div>
       {/* La feuille ouverte dit d'emblée quels étages elle représente : un

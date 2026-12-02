@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   CLE_SIA416, OPTIONS_PRESENTATION, PHOTOS_MAX, cadrer, composerPresentation, echelleGraphique, elementsMetres, feuillesARendre,
   milieuDuTrace, nomDuPdf, ordonnerParNiveau, photosDeLElement, rangDuNiveau,
-  type ContextePresentation, type DiapoReperage, type DiapoTableau, type Diapositive, type OuvragePresentation,
+  type ContextePresentation, type DiapoCfc, type DiapoFeuille, type DiapoRecap, type Diapositive, type OuvragePresentation,
 } from './presentation'
 import { entreesSia416, panneauDesQuantites, quantiteLisible, type PlanPourQuantites } from './quantites'
 import { surfacesSia416 } from './sia416'
@@ -86,7 +86,7 @@ describe('les niveaux', () => {
 
 describe('les éléments métrés', () => {
   it('suivent le panneau, chaque catégorie comptée à part, sans ce qui n’est pas validé', () => {
-    expect(elements.map((e) => e.cle)).toEqual(['pieces', 'facades', 'fenetres', 'portes', 'dalles', 'cat:porte_paliere', 'cat:porte_interieure', 'cat:fenetre'])
+    expect(elements.map((e) => e.cle)).toEqual(['facades', 'fenetres', 'portes', 'pieces', 'dalles', 'cat:porte_paliere', 'cat:porte_interieure', 'cat:fenetre'])
     const pieces = element('pieces')
     expect(pieces.etages.flatMap((x) => x.formes.map((f) => f.nom))).not.toContain('Bain')
     // Le grenier est sur une feuille sans échelle : hors total, et dit.
@@ -96,14 +96,16 @@ describe('les éléments métrés', () => {
 
   it('reprennent les totaux du panneau, étages identiques compris', () => {
     const pieces = element('pieces')
-    expect(pieces.totaux.map((d) => d.cle)).toEqual(['surface', 'plinthes', 'nombre'])
+    expect(pieces.totaux.map((d) => d.cle)).toEqual(['surface', 'plinthes', 'parois', 'nombre'])
     expect(pieces.totaux[0].valeur).toBeCloseTo(derivee('pieces', 'surface'), 9)
     expect(pieces.totaux[0].valeur).toBeCloseTo(20 + 20 + 12 + 20 * 3, 9)
-    expect(element('fenetres').totaux.map((d) => d.valeur)).toEqual(panneau.classifications.find((c) => c.cle === 'fenetres')!.derivees.map((d) => d.valeur))
-    // Une catégorie comptée : son seul nombre, celui que le panneau range sous « Éléments comptés ».
+    // Les fenêtres dessinées donnent leurs surfaces ; leur nombre est celui des repères, donné une seule fois.
+    const fenetres = panneau.classifications.find((c) => c.cle === 'fenetres')!.derivees
+    expect(element('fenetres').totaux.map((d) => d.valeur)).toEqual(fenetres.filter((d) => d.cle !== 'nombre').map((d) => d.valeur))
+    expect(element('cat:fenetre').totaux[0].valeur).toBe(derivee('fenetres', 'nombre'))
+    // Une catégorie comptée : son seul nombre, celui que le panneau range sous sa classification.
     expect(element('cat:porte_paliere').totaux).toEqual([expect.objectContaining({ cle: 'nombre', valeur: 6, unite: 'pce' })])
-    expect(element('cat:porte_paliere').totaux[0].valeur).toBe(derivee('elements', 'cat-porte_paliere'))
-    expect(element('cat:fenetre').totaux[0].valeur).toBe(derivee('elements', 'cat-fenetre'))
+    expect(element('cat:porte_paliere').totaux[0].valeur).toBe(derivee('portesInterieures', 'cat-porte_paliere'))
   })
 
   it('rangent les niveaux du sous-sol vers le haut et numérotent les formes d’un bout à l’autre', () => {
@@ -140,83 +142,121 @@ describe('les éléments métrés', () => {
 })
 
 describe('les diapositives', () => {
-  const types = (ds: Diapositive[]) => ds.map((d) => (d.type === 'reperage' || d.type === 'tableau' || d.type === 'existant' ? `${d.type}:${d.element.cle}` : d.type))
+  const suite = (ds: Diapositive[]) => ds.map((d) => (
+    d.type === 'feuille' ? `feuille:${d.feuille.niveau}${d.suite ? ' (suite)' : ''}`
+      : d.type === 'recap' ? `recap:${d.titre}`
+        : d.type === 'existant' ? `existant:${d.element.cle}`
+          : d.type))
 
-  it('s’enchaînent : titre, chaque élément (repérages, tableau, existant), SIA 416 après les pièces, récapitulatif', () => {
-    expect(types(diapos)).toEqual([
+  it('s’enchaînent comme un dossier de métré : titre, chaque feuille une fois, façades d’abord, récapitulatifs, SIA 416, existant', () => {
+    expect(suite(diapos)).toEqual([
       'titre',
-      'reperage:pieces', 'reperage:pieces', 'reperage:pieces', 'tableau:pieces', 'existant:pieces',
-      'sia-plan', 'sia-plan', 'sia-plan', 'sia-tableau',
-      'reperage:facades', 'tableau:facades',
-      'reperage:fenetres', 'tableau:fenetres', 'existant:fenetres',
-      'reperage:portes', 'tableau:portes',
-      'reperage:dalles', 'reperage:dalles', 'tableau:dalles',
-      'reperage:cat:porte_paliere', 'tableau:cat:porte_paliere', 'existant:cat:porte_paliere',
-      'reperage:cat:porte_interieure', 'tableau:cat:porte_interieure',
-      'reperage:cat:fenetre', 'tableau:cat:fenetre',
-      'recapitulatif',
+      'feuille:Façade sud',
+      'feuille:Sous-sol', 'feuille:Rez', 'feuille:1er au 3e',
+      'recap:Récapitulatif par façade', 'recap:Récapitulatif par niveau',
+      'sia-tableau',
+      'existant:fenetres', 'existant:pieces', 'existant:cat:porte_paliere',
     ])
   })
 
-  it('titrent un repérage de l’élément et de sa feuille, avec la quantité de la feuille', () => {
-    const r = diapos.find((d): d is DiapoReperage => d.type === 'reperage' && d.element.cle === 'cat:porte_paliere')!
-    expect(r.titre).toBe('Portes palières · 102 Étage type (1er au 3e)')
-    expect(r.sousTitre).toBe('3 étages identiques')
-    expect(r.quantite).toBe('2 pce')
-    expect(r.etages).toBe('× 3 étages identiques = 6 pce')
-    expect(r.formes.every((f) => f.couleur === r.element.couleur)).toBe(true)
-    expect(r.liste).toEqual([])
-    expect(r.detail).toEqual([])
-    const sejour = diapos.find((d): d is DiapoReperage => d.type === 'reperage' && d.element.cle === 'pieces' && d.feuille.page === 1)!
-    expect(sejour.liste).toEqual([{ numero: 2, nom: 'Séjour', quantite: quantiteLisible(20, 'm²') }, { numero: 3, nom: 'Couloir', quantite: quantiteLisible(12, 'm²') }])
-    expect(sejour.detail).toEqual([`Plinthes ${quantiteLisible(18 + 14, 'ml')}`, 'Pièces 2 pce'])
+  it('montrent sur chaque feuille tous ses éléments, numérotés une seule fois, et les listes complètes', () => {
+    const rez = diapos.find((d): d is DiapoFeuille => d.type === 'feuille' && d.feuille.page === 1)!
+    expect(rez.titre).toBe('Rez')
+    expect(rez.legende.map((x) => x.cle)).toEqual(['pieces', 'dalles', 'cat:fenetre'])
+    // Un numéro par forme mesurée, de 1 à n sur la feuille, tous éléments confondus ; un repère compté n'en a pas.
+    expect(rez.formes.map((f) => f.numero)).toEqual([1, 2, 3, 0, 0])
+    expect(rez.legende[0]).toMatchObject({ numeros: '1 à 2', quantite: quantiteLisible(32, 'm²') })
+    expect(rez.legende[0].detail).toEqual([`Plinthes ${quantiteLisible(18 + 14, 'ml')}`, `Parois ${quantiteLisible((18 + 14) * 2.7, 'm²')}`, 'Pièces 2 pce'])
+    // L'emprise, seule de son élément, se lit dans la légende : pas de liste pour elle.
+    expect(rez.listes).toEqual([{
+      cle: 'pieces', titre: 'Pièces', couleur: rez.legende[0].couleur, suite: false,
+      lignes: [{ numero: 1, nom: 'Séjour', quantite: quantiteLisible(20, 'm²') }, { numero: 2, nom: 'Couloir', quantite: quantiteLisible(12, 'm²') }],
+    }])
+    // Un élément compté se pointe sans numéro, et donne son nombre dans la légende.
+    const type = diapos.find((d): d is DiapoFeuille => d.type === 'feuille' && d.feuille.page === 2)!
+    expect(type.sousTitre).toContain('vaut 3 étages identiques')
+    const paliere = type.legende.find((x) => x.cle === 'cat:porte_paliere')!
+    expect(paliere).toMatchObject({ numeros: '', quantite: '2 pce' })
+    expect(type.formes.filter((f) => f.nature === 'comptage').every((f) => f.numero === 0)).toBe(true)
   })
 
-  it('tiennent le tableau par niveau : les numéros, chaque étage type multiplié, le total général', () => {
-    const t = diapos.find((d): d is DiapoTableau => d.type === 'tableau' && d.element.cle === 'cat:porte_paliere')!
-    expect(t.colonnes.map((c) => c.libelle)).toEqual(['Nombre'])
-    expect(t.lignes).toEqual([expect.objectContaining({ niveau: '1er au 3e', numeros: '1 à 2', multiplicateur: 3, cellules: [{ total: '6 pce', parEtage: '2 pce par étage' }] })])
-    expect(t.total).toEqual(['6 pce'])
-    expect(t.avecCfc).toBe(false)
-    // La carte du total reprend le total général et donne la part de chaque niveau.
-    expect(t.synthese).toEqual({ total: '6 pce', libelle: 'Nombre', autres: [], barres: [{ cle: 'p#2', niveau: '1er au 3e', multiplicateur: 3, valeur: '6 pce', part: 1 }] })
-
-    const p = diapos.find((d): d is DiapoTableau => d.type === 'tableau' && d.element.cle === 'pieces')!
-    expect(p.colonnes.map((c) => c.libelle)).toEqual(['Sol', 'Plinthes', 'Pièces'])
-    expect(p.lignes.map((l) => [l.niveau, l.numeros, l.cellules[0].total, l.cellules[0].parEtage])).toEqual([
-      ['Sous-sol', '1', quantiteLisible(20, 'm²'), null],
-      ['Rez', '2 à 3', quantiteLisible(32, 'm²'), null],
-      ['1er au 3e', '4', quantiteLisible(60, 'm²'), `${quantiteLisible(20, 'm²')} par étage`],
-    ])
-    expect(p.total![0]).toBe(quantiteLisible(112, 'm²'))
-    expect(p.synthese!.total).toBe(p.total![0])
-    expect(p.synthese!.autres).toEqual([`Plinthes ${p.total![1]}`, `Pièces ${p.total![2]}`])
-    expect(p.synthese!.barres.map((b) => [b.niveau, b.valeur, b.part])).toEqual([
-      ['Sous-sol', quantiteLisible(20, 'm²'), 20 / 112], ['Rez', quantiteLisible(32, 'm²'), 32 / 112], ['1er au 3e', quantiteLisible(60, 'm²'), 60 / 112],
-    ])
-    expect(p.synthese!.barres.reduce((s, b) => s + b.part, 0)).toBeCloseTo(1, 9)
-    expect(p.avecCfc).toBe(true)
-    expect(p.notes).toEqual(['1 forme sur une feuille sans échelle, hors total.'])
-
-    const f = diapos.find((d): d is DiapoTableau => d.type === 'tableau' && d.element.cle === 'cat:fenetre')!
-    expect(f.notes).toEqual(['1 repère d’élévation déjà compté sur un plan d’étage, hors total.'])
+  it('posent une liste trop longue sur une page de suite plutôt que de la couper', () => {
+    const beaucoup = Array.from({ length: 40 }, (_, i) => rect(1, 1, 1, 'piece', { text: `Local ${i + 1}` }, i % 10, Math.floor(i / 10)))
+    const jeuLong: PlanPourQuantites[] = [{ ...jeu[0], plan: { ...jeu[0].plan, annotations: [ECHELLE, ...beaucoup] } }]
+    const long = panneauDesQuantites(jeuLong)
+    const d = composerPresentation(elementsMetres(long, jeuLong), surfacesSia416([]), ctx, { ...OPTIONS_PRESENTATION, titre: false, recapitulatif: false })
+    const pages = d.filter((x): x is DiapoFeuille => x.type === 'feuille')
+    expect(pages.length).toBeGreaterThan(1)
+    expect(pages[1].suite).toBe(true)
+    expect(pages[1].titre).toBe('Rez (suite)')
+    const lignes = pages.flatMap((x) => x.listes.flatMap((l) => l.lignes.map((y) => y.numero)))
+    expect(lignes).toEqual(Array.from({ length: 40 }, (_, i) => i + 1))
   })
 
-  it('posent les surfaces SIA 416 par catégorie, avec la mention', () => {
-    const plan = diapos.find((d) => d.type === 'sia-plan' && d.feuille.page === 2)
-    expect(plan?.type === 'sia-plan' && plan.formes.map((f) => f.categorie)).toEqual(['SUS'])
+  it('resserrent les lignes plutôt que de poser une page de suite presque vide', () => {
+    const feuillesDe = (nombre: number) => {
+      const formes = Array.from({ length: nombre }, (_, i) => rect(1, 1, 1, 'piece', { text: `Local ${i + 1}` }, i % 10, Math.floor(i / 10)))
+      const j: PlanPourQuantites[] = [{ ...jeu[0], plan: { ...jeu[0].plan, annotations: [ECHELLE, ...formes] } }]
+      return composerPresentation(elementsMetres(panneauDesQuantites(j), j), surfacesSia416([]), ctx, { ...OPTIONS_PRESENTATION, titre: false, recapitulatif: false })
+        .filter((x): x is DiapoFeuille => x.type === 'feuille')
+    }
+    const peu = feuillesDe(10)
+    expect(peu).toHaveLength(1)
+    expect(peu[0].serree).toBe(false)
+    const unPeuTrop = feuillesDe(24)
+    expect(unPeuTrop).toHaveLength(1)
+    expect(unPeuTrop[0].serree).toBe(true)
+    expect(unPeuTrop[0].listes.flatMap((l) => l.lignes)).toHaveLength(24)
+    const beaucoupTrop = feuillesDe(40)
+    expect(beaucoupTrop.length).toBeGreaterThan(1)
+    expect(beaucoupTrop[0].serree).toBe(false)
+  })
+
+  it('comptent un nom long pour deux lignes, pour que la liste ne déborde pas sous le plan', () => {
+    const premierePage = (nom: (i: number) => string) => {
+      const formes = Array.from({ length: 30 }, (_, i) => rect(1, 1, 1, 'piece', { text: nom(i) }, i % 10, Math.floor(i / 10)))
+      const j: PlanPourQuantites[] = [{ ...jeu[0], plan: { ...jeu[0].plan, annotations: [ECHELLE, ...formes] } }]
+      const d = composerPresentation(elementsMetres(panneauDesQuantites(j), j), surfacesSia416([]), ctx, { ...OPTIONS_PRESENTATION, titre: false, recapitulatif: false })
+      return d.filter((x): x is DiapoFeuille => x.type === 'feuille')[0].listes.flatMap((l) => l.lignes).length
+    }
+    const courts = premierePage((i) => `Local ${i + 1}`)
+    const longs = premierePage((i) => `Local ${i + 1}, au fond du couloir, côté cour, à gauche de l’escalier`)
+    expect(longs).toBeLessThan(courts)
+    expect(longs).toBeLessThanOrEqual(Math.floor(courts / 2) + 1)
+  })
+
+  it('récapitulent par façade et par niveau, étages identiques compris, comme la feuille des pros', () => {
+    const niveaux = diapos.find((d): d is DiapoRecap => d.type === 'recap' && d.titre === 'Récapitulatif par niveau')!
+    expect(niveaux.colonnes.map((k) => [k.libelle, k.multiplicateur])).toEqual([['Sous-sol', 1], ['Rez', 1], ['1er au 3e', 3]])
+    const sol = niveaux.lignes.find((l) => l.element.cle === 'pieces' && l.libelle === 'Sol')!
+    expect(sol.valeurs).toEqual([quantiteLisible(20, 'm²'), quantiteLisible(32, 'm²'), quantiteLisible(60, 'm²')])
+    expect(sol.total).toBe(quantiteLisible(112, 'm²'))
+    expect(sol.premiere).toBe(true)
+    const paliere = niveaux.lignes.find((l) => l.element.cle === 'cat:porte_paliere')!
+    expect(paliere.valeurs).toEqual([null, null, '6 pce'])
+    const facades = diapos.find((d): d is DiapoRecap => d.type === 'recap' && d.titre === 'Récapitulatif par façade')!
+    expect(facades.colonnes.map((k) => k.libelle)).toEqual(['Façade sud'])
+    expect(facades.lignes.filter((l) => l.premiere).map((l) => l.element.cle)).toEqual(['facades', 'fenetres', 'portes'])
+  })
+
+  it('rangent le métré par code CFC quand on le leur donne', () => {
+    const cfc = composerPresentation(elements, sia, { ...ctx, cfc: [{ code: '22', titre: 'Gros œuvre 2', lignes: [{ code: '224', libelle: 'Couverture', quantite: 120, unite: 'm²', source: 'Toiture, surface', detail: null }] }] }, OPTIONS_PRESENTATION)
+    const page = cfc.find((d): d is DiapoCfc => d.type === 'cfc')!
+    expect(page.lignes).toEqual([{ cle: '224-Couverture', groupe: '22 Gros œuvre 2', code: '224', libelle: 'Couverture', quantite: quantiteLisible(120, 'm²'), source: 'Toiture, surface' }])
+    expect(suite(diapos)).not.toContain('cfc')
+  })
+
+  it('posent les surfaces SIA 416 en tableau de référence, avec la mention', () => {
+    expect(diapos.some((d) => d.type === 'sia-plan')).toBe(false)
     const tableau = diapos.find((d) => d.type === 'sia-tableau')!
     expect(tableau.type === 'sia-tableau' && tableau.mention).toBe('À vérifier, selon SIA 416:2003')
     expect(tableau.type === 'sia-tableau' && tableau.lignes.map((l) => l.niveau)).toEqual(['Sous-sol', 'Rez', '1er au 3e'])
-    // La SN partagée entre ses catégories : les parts font le tout, la pièce sans affectation comprise.
-    const parts = tableau.type === 'sia-tableau' ? tableau.synthese.parts : []
-    expect(parts.reduce((s, x) => s + x.part, 0)).toBeCloseTo(1, 9)
     expect(tableau.type === 'sia-tableau' && tableau.synthese.sn).toBe(quantiteLisible(sia.total.sn, 'm²'))
   })
 
   it('montrent les photos des ouvrages rattachés, et seulement elles', () => {
     const fen = diapos.find((d) => d.type === 'existant' && d.element.cle === 'fenetres')
-    expect(fen?.type === 'existant' && fen.titre).toBe('Existant · Fenêtres')
+    expect(fen?.type === 'existant' && fen.titre).toBe('Existant · Fenêtres en façade')
     expect(fen?.type === 'existant' && fen.photos).toEqual([
       { src: 'data:fen-1', legende: '221.2 · Fenêtres bois', etat: 'MAUVAIS' },
       { src: 'data:fen-2', legende: '221.2 · Fenêtres bois', etat: 'MAUVAIS' },
@@ -240,15 +280,15 @@ describe('les diapositives', () => {
   it('sortent entières sans diagnostic, sans aucune diapositive de l’existant', () => {
     const sans = composerPresentation(elementsMetres(panneau, jeu), sia, { ...ctx, ouvrages: [] }, OPTIONS_PRESENTATION)
     expect(sans.some((d) => d.type === 'existant')).toBe(false)
-    expect(sans.filter((d) => d.type === 'tableau')).toHaveLength(8)
-    expect(sans.find((d) => d.type === 'tableau' && d.element.cle === 'pieces')).toMatchObject({ avecCfc: false })
+    expect(sans.filter((d) => d.type === 'feuille')).toHaveLength(4)
+    expect(sans.filter((d) => d.type === 'recap')).toHaveLength(2)
   })
 
   it('suivent les options : éléments écartés, sans titre, sans photos, sans récapitulatif, sans SIA 416', () => {
     const d = composerPresentation(elements, sia, ctx, { ...OPTIONS_PRESENTATION, exclus: ['pieces', 'dalles', CLE_SIA416], titre: false, photos: false, recapitulatif: false })
-    expect(d[0].type).toBe('reperage')
-    expect(d.some((x) => x.type === 'existant' || x.type === 'recapitulatif' || x.type === 'sia-plan' || x.type === 'sia-tableau')).toBe(false)
-    expect(d.some((x) => (x.type === 'reperage' || x.type === 'tableau') && (x.element.cle === 'pieces' || x.element.cle === 'dalles'))).toBe(false)
+    expect(d[0].type).toBe('feuille')
+    expect(d.some((x) => x.type === 'existant' || x.type === 'recap' || x.type === 'cfc' || x.type === 'sia-tableau')).toBe(false)
+    expect(d.some((x) => x.type === 'feuille' && x.legende.some((l) => l.cle === 'pieces' || l.cle === 'dalles'))).toBe(false)
   })
 
   it('mettent la photo de garde en titre, sinon le premier plan', () => {
@@ -266,7 +306,7 @@ describe('les diapositives', () => {
 
   it('demandent chaque feuille une fois, en retrait pour les repérages, telle quelle pour le titre', () => {
     const f = feuillesARendre(diapos, true)
-    expect(f.filter((x) => !x.attenue).map((x) => x.feuille.cle)).toEqual(['p#3'])
+    expect(f.filter((x) => !x.attenue).map((x) => x.feuille.cle)).toEqual(['p#4'])
     expect(f.filter((x) => x.attenue).map((x) => x.feuille.cle).sort()).toEqual(['p#1', 'p#2', 'p#3', 'p#4'])
   })
 })

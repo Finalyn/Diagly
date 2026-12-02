@@ -18,11 +18,16 @@
  * Chaque forme garde son plan, sa page et son identifiant : c'est par là que
  * le panneau relie chaque chiffre à sa forme, dans les deux sens.
  *
+ * Ce qu'on tire de chaque forme suit ce que les pros chiffrent : les parois
+ * d'une pièce (peinture, cage d'escalier), la largeur d'une fenêtre (sa
+ * tablette), le périmètre d'une emprise (pied de façade, échafaudage) et le
+ * bord d'une toiture (acrotère, couvertine, ligne de vie).
+ *
  * Module pur, sans canevas ni réseau, pour être vérifiable par les tests.
  */
 import type { ApiPlan, ConfianceZone, FeuillesPlan, PlanAnnotation, PlanPoint, TypeZoneIA } from '../api-types'
-import { CATEGORIE, CLES_CATEGORIES, type CategorieComptee } from '../base-cfc/comptages'
-import { aireDeLaForme, echelleDePage, longueurPolyligne, natureDuTrace } from '../plan-quantites'
+import { CATEGORIE, type CategorieComptee } from '../base-cfc/comptages'
+import { aireDeLaForme, airePolygone, echelleDePage, facteurDeDeveloppement, longueurPolyligne, natureDuTrace } from '../plan-quantites'
 import { COULEURS_CATEGORIE, COULEURS_PAR_TYPE, NOMS_TYPES_ZONE, nomDuRepere } from './analyse-ia'
 import { enAttente, estPdf, feuilleDe, multiplicateur, NOMS_VUES } from './feuilles'
 import { centreDeSurface, pointDansPolygone } from './formes'
@@ -32,30 +37,62 @@ import type { CategorieSia416, EntreeEtageSia416 } from './sia416'
 /** Hauteur d'étage par défaut, sans fiche du dossier ni réglage de la feuille. */
 export const HAUTEUR_PAR_DEFAUT = 2.7
 
-export type CleClassification = 'pieces' | 'facades' | 'fenetres' | 'portes' | 'toiture' | 'dalles' | 'murs' | 'elements' | 'libres'
+export type CleClassification =
+  | 'pieces' | 'facades' | 'fenetres' | 'portes' | 'toiture' | 'dalles' | 'murs' | 'gardeCorps' | 'descentes'
+  | 'balcons' | 'portesInterieures' | 'equipements' | 'libres'
+
+/**
+ * Les blocs du panneau, comme sur la feuille de métré des pros : l'extérieur
+ * (façades et ce qui s'y trouve, toiture), puis l'intérieur niveau par niveau.
+ */
+export type GroupeClassification = 'exterieur' | 'interieur' | 'autres'
+
+export const TITRES_GROUPES: Record<GroupeClassification, string> = {
+  exterieur: 'Extérieur',
+  interieur: 'Intérieur, par niveau',
+  autres: 'Autres mesures',
+}
 
 export interface DefinitionClassification {
   cle: CleClassification
   titre: string
+  groupe: GroupeClassification
   couleur: string
   /** L'outil qui dessine dans cette classification. */
   outil: 'surface' | 'longueur' | 'comptage'
   /** Le type que prend une forme dessinée dedans ; null pour les mesures libres et les comptages. */
   typeZone: TypeZoneIA | null
+  /** Les catégories de repères qui s'y rangent ; la première est celle qu'on pose en y dessinant. */
+  categories?: readonly CategorieComptee[]
 }
 
+/**
+ * Les classifications, élément par élément comme une nomenclature de métré :
+ * un repère compté sur un plan se range avec ce qu'il est (une fenêtre avec
+ * les fenêtres, la porte d'entrée avec les portes en façade, une porte
+ * palière avec les portes), pas dans un fourre-tout des « comptés ».
+ */
 export const CLASSIFICATIONS: readonly DefinitionClassification[] = [
-  { cle: 'pieces', titre: 'Pièces', couleur: COULEURS_PAR_TYPE.piece, outil: 'surface', typeZone: 'piece' },
-  { cle: 'facades', titre: 'Façades', couleur: COULEURS_PAR_TYPE.facade, outil: 'surface', typeZone: 'facade' },
-  { cle: 'fenetres', titre: 'Fenêtres', couleur: COULEURS_PAR_TYPE.fenetre, outil: 'surface', typeZone: 'fenetre' },
-  { cle: 'portes', titre: 'Portes', couleur: '#d97706', outil: 'surface', typeZone: 'porte' },
-  { cle: 'toiture', titre: 'Toiture', couleur: COULEURS_PAR_TYPE.toiture, outil: 'surface', typeZone: 'toiture' },
+  { cle: 'facades', titre: 'Façades', groupe: 'exterieur', couleur: COULEURS_PAR_TYPE.facade, outil: 'surface', typeZone: 'facade' },
+  { cle: 'fenetres', titre: 'Fenêtres en façade', groupe: 'exterieur', couleur: COULEURS_PAR_TYPE.fenetre, outil: 'surface', typeZone: 'fenetre', categories: ['fenetre'] },
+  { cle: 'portes', titre: 'Portes en façade', groupe: 'exterieur', couleur: '#d97706', outil: 'surface', typeZone: 'porte', categories: ['porte_entree'] },
+  { cle: 'gardeCorps', titre: 'Garde-corps', groupe: 'exterieur', couleur: COULEURS_PAR_TYPE.garde_corps, outil: 'longueur', typeZone: 'garde_corps' },
+  { cle: 'balcons', titre: 'Balcons', groupe: 'exterieur', couleur: COULEURS_CATEGORIE.balcon, outil: 'comptage', typeZone: null, categories: ['balcon'] },
+  { cle: 'descentes', titre: 'Descentes EP', groupe: 'exterieur', couleur: COULEURS_PAR_TYPE.descente, outil: 'longueur', typeZone: 'descente' },
+  { cle: 'toiture', titre: 'Toiture', groupe: 'exterieur', couleur: COULEURS_PAR_TYPE.toiture, outil: 'surface', typeZone: 'toiture', categories: ['fenetre_toit'] },
+  { cle: 'pieces', titre: 'Pièces', groupe: 'interieur', couleur: COULEURS_PAR_TYPE.piece, outil: 'surface', typeZone: 'piece' },
   // Une forme dessinée ici est une emprise : c'est elle qui donne la SP d'un étage, au nu extérieur.
-  { cle: 'dalles', titre: 'Dalles et emprise', couleur: COULEURS_PAR_TYPE.emprise, outil: 'surface', typeZone: 'emprise' },
-  { cle: 'murs', titre: 'Murs', couleur: COULEURS_PAR_TYPE.mur, outil: 'longueur', typeZone: 'mur' },
-  { cle: 'elements', titre: 'Éléments comptés', couleur: '#0f766e', outil: 'comptage', typeZone: null },
-  { cle: 'libres', titre: 'Mesures libres', couleur: '#111827', outil: 'surface', typeZone: null },
+  { cle: 'dalles', titre: 'Emprise', groupe: 'interieur', couleur: COULEURS_PAR_TYPE.emprise, outil: 'surface', typeZone: 'emprise' },
+  { cle: 'murs', titre: 'Murs', groupe: 'interieur', couleur: COULEURS_PAR_TYPE.mur, outil: 'longueur', typeZone: 'mur' },
+  { cle: 'portesInterieures', titre: 'Portes', groupe: 'interieur', couleur: COULEURS_CATEGORIE.porte_interieure, outil: 'comptage', typeZone: null, categories: ['porte_interieure', 'porte_paliere'] },
+  { cle: 'equipements', titre: 'Cuisines et sanitaires', groupe: 'interieur', couleur: COULEURS_CATEGORIE.cuisine, outil: 'comptage', typeZone: null, categories: ['cuisine', 'appareil_sanitaire'] },
+  { cle: 'libres', titre: 'Mesures libres', groupe: 'autres', couleur: '#111827', outil: 'surface', typeZone: null },
 ]
+
+/** La classification de chaque catégorie de repère : celle qui la déclare. */
+export const CLASSIFICATION_DE_CATEGORIE = Object.fromEntries(
+  CLASSIFICATIONS.flatMap((c) => (c.categories ?? []).map((k) => [k, c.cle])),
+) as Record<CategorieComptee, CleClassification>
 
 export const CLASSIFICATION: Record<CleClassification, DefinitionClassification> = Object.fromEntries(
   CLASSIFICATIONS.map((c) => [c.cle, c]),
@@ -63,12 +100,12 @@ export const CLASSIFICATION: Record<CleClassification, DefinitionClassification>
 
 const PAR_TYPE: Record<TypeZoneIA, CleClassification> = {
   piece: 'pieces', facade: 'facades', fenetre: 'fenetres', porte: 'portes', toiture: 'toiture',
-  emprise: 'dalles', dalle: 'dalles', mur: 'murs', autre: 'libres',
+  emprise: 'dalles', dalle: 'dalles', mur: 'murs', garde_corps: 'gardeCorps', descente: 'descentes', autre: 'libres',
 }
 
 /** La classification d'une forme ; null pour ce qui ne se métré pas (note, flèche, croquis, calque). */
 export function classificationDe(a: Pick<PlanAnnotation, 'type' | 'points' | 'repere' | 'proposition' | 'typeZone'>): CleClassification | null {
-  if (a.type === 'repere') return a.repere ? 'elements' : null
+  if (a.type === 'repere') return a.repere ? CLASSIFICATION_DE_CATEGORIE[a.repere.categorie] ?? null : null
   if (natureDuTrace(a) === 'aucune') return null
   const t = a.proposition?.type ?? a.typeZone ?? null
   return t ? PAR_TYPE[t] : 'libres'
@@ -101,8 +138,16 @@ export interface InstanceQ {
   typeZone: TypeZoneIA | null
   /** Catégorie SIA 416 choisie à la main, pour une pièce. */
   sia416?: CategorieSia416
+  /**
+   * Pièce dont le centre tombe hors de toutes les emprises validées de sa
+   * feuille : une annexe dont l'emprise n'est pas tracée. Elle reste dans les
+   * pièces, mais pas dans la SN, puisque sa surface n'est pas dans la SP.
+   */
+  horsEmprise?: boolean
   /** La forme en cours de tracé, pas encore posée. */
   brouillon?: boolean
+  /** L'annexe à laquelle la forme appartient (« Dépôt », « Garage ») ; absent : le bâtiment principal. */
+  corps?: string
 }
 
 export interface EtageQ {
@@ -133,6 +178,11 @@ export interface ClassificationQ extends DefinitionClassification {
   sansEchelle: number
   /** Toutes les formes listées, à valider comprises. */
   nombre: number
+  /**
+   * Les mêmes totaux, le bâtiment et chacune de ses annexes à part (corps
+   * null : le bâtiment). Seulement quand la classification touche une annexe.
+   */
+  parCorps?: { corps: string | null; derivees: QuantiteDerivee[] }[]
 }
 
 export interface PanneauQuantites {
@@ -181,6 +231,12 @@ function nomDe(a: PlanAnnotation, rang: number, cle: CleClassification): string 
 }
 
 const d = (cle: string, libelle: string, valeur: number, unite: UniteRecap): QuantiteDerivee => ({ cle, libelle, valeur, unite })
+
+/** Une porte-fenêtre se range avec les fenêtres, mais n'a pas de tablette : son nom le dit. */
+const estPorteFenetre = (a: PlanAnnotation): boolean => /porte/i.test(a.proposition?.libelle ?? a.text ?? '')
+
+/** Le type d'une forme : celui de sa proposition, sinon celui qu'elle a gardé une fois validée. */
+const typeDe = (a: PlanAnnotation): TypeZoneIA | null => a.proposition?.type ?? a.typeZone ?? null
 
 interface Brute {
   a: PlanAnnotation
@@ -241,8 +297,25 @@ export function panneauDesQuantites(jeu: PlanPourQuantites[], options: OptionsQu
   const vueDe = (x: Brute) => etagesConnus.get(`${x.planId}#${x.page}`)?.vue ?? null
   const categoriesEnPlan = new Set<CategorieComptee>()
   for (const x of brutes) {
-    if (x.cle === 'elements' && !x.aValider && vueDe(x) === 'plan_etage') categoriesEnPlan.add(x.a.repere!.categorie)
+    if (x.nature === 'comptage' && !x.aValider && vueDe(x) === 'plan_etage') categoriesEnPlan.add(x.a.repere!.categorie)
   }
+
+  // Les emprises validées de chaque feuille : une pièce dont le centre n'est
+  // dans aucune n'appartient pas au bâtiment dont on mesure la SP.
+  const emprises = new Map<string, PlanPoint[][]>()
+  for (const x of brutes) {
+    if (x.cle !== 'dalles' || x.aValider || x.nature !== 'surface' || typeDe(x.a) !== 'emprise') continue
+    const k = `${x.planId}#${x.page}`
+    emprises.set(k, [...(emprises.get(k) ?? []), x.a.points])
+  }
+  const horsEmprise = (x: Brute): boolean => {
+    const siennes = emprises.get(`${x.planId}#${x.page}`)
+    if (!siennes?.length) return false
+    const c = centreDeSurface(x.a.points)
+    return !siennes.some((e) => pointDansPolygone(c, e))
+  }
+
+  const corpsDe = rattachementAuxAnnexes(jeu, brutes, vueDe)
 
   // Les ouvertures validées de chaque façade : celles dont le centre tombe dedans, sur la même feuille.
   const ouverturesDe = (f: Brute): number => {
@@ -267,6 +340,17 @@ export function panneauDesQuantites(jeu: PlanPourQuantites[], options: OptionsQu
         // Les plinthes font aussi le tour d'un poteau découpé dans la pièce.
         const tour = [a.points, ...(a.trous ?? [])].reduce((s, c) => s + longueurPolyligne([...c, c[0]]), 0)
         derivees.push(d('plinthes', 'Plinthes', tour / x.echelle, 'ml'))
+        // Les parois, à la hauteur de l'étage : la peinture d'une pièce, les murs d'une cage d'escalier.
+        derivees.push(d('parois', 'Parois', (tour / x.echelle) * hauteur, 'm²'))
+      }
+      if (x.cle === 'fenetres' && x.nature === 'surface' && x.echelle && !estPorteFenetre(a)) {
+        // La largeur de la baie, qui donne la tablette ; une fenêtre d'angle arrondi est vue de côté.
+        // Une porte-fenêtre n'a pas de tablette, mais un seuil.
+        const xs = a.points.map((p) => p.x)
+        derivees.push(d('largeur', 'Largeur', ((Math.max(...xs) - Math.min(...xs)) / x.echelle) * facteurDeDeveloppement(a), 'ml'))
+      }
+      if ((x.cle === 'toiture' || (x.cle === 'dalles' && typeDe(a) === 'emprise')) && x.nature === 'surface' && x.echelle) {
+        derivees.push(d('perimetre', x.cle === 'toiture' ? 'Bord' : 'Périmètre', longueurPolyligne([...a.points, a.points[0]]) / x.echelle, 'ml'))
       }
       if (x.cle === 'facades' && x.nature === 'surface') {
         const o = ouverturesDe(x)
@@ -275,7 +359,7 @@ export function panneauDesQuantites(jeu: PlanPourQuantites[], options: OptionsQu
       if (x.cle === 'murs' && x.nature === 'longueur') derivees.push(d('face', 'Face', x.valeur * hauteur, 'm²'))
     }
     const categorie = a.repere?.categorie
-    const horsTotal = x.cle === 'elements' && !x.aValider && categorie && categoriesEnPlan.has(categorie) && vueDe(x) !== 'plan_etage'
+    const horsTotal = x.nature === 'comptage' && !x.aValider && categorie && categoriesEnPlan.has(categorie) && vueDe(x) !== 'plan_etage'
       ? 'déjà compté sur un plan d’étage'
       : null
     const def = CLASSIFICATION[x.cle]
@@ -295,7 +379,9 @@ export function panneauDesQuantites(jeu: PlanPourQuantites[], options: OptionsQu
       typeZone: a.proposition?.type ?? a.typeZone ?? null,
       ...(categorie ? { categorie } : {}),
       ...(a.sia416 ? { sia416: a.sia416 } : {}),
+      ...(x.cle === 'pieces' && !x.aValider && horsEmprise(x) ? { horsEmprise: true } : {}),
       ...(x.brouillon ? { brouillon: true } : {}),
+      ...((): { corps?: string } => { const corps = corpsDe(x); return corps ? { corps } : {} })(),
     }
   }
 
@@ -310,20 +396,29 @@ export function panneauDesQuantites(jeu: PlanPourQuantites[], options: OptionsQu
       const k = `${x.planId}#${x.page}`
       parEtage.set(k, [...(parEtage.get(k) ?? []), x])
     }
-    const etages: EtageQ[] = [...parEtage.entries()]
+    const lus = [...parEtage.entries()]
       .sort((p, q) => etagesConnus.get(p[0])!.ordre - etagesConnus.get(q[0])!.ordre)
       .map(([k, xs]) => {
         const e = etagesConnus.get(k)!
-        const instances = xs.map((x) => instanceDe(x, e.hauteur))
-        const comptent = instances.filter(compteAuTotal)
-        return {
-          cle: k, planId: e.planId, page: e.page, rang: e.ordre, nom: e.nom, multiplicateur: e.mult, hauteur: e.hauteur, hauteurReglee: e.reglee,
-          instances,
-          derivees: deriveesDe(def.cle, comptent, e.mult),
-          aValider: instances.filter((i) => i.aValider).length,
-        }
+        return { k, e, instances: xs.map((x) => instanceDe(x, e.hauteur)) }
       })
+    // Le nombre vient des repères dès que la classification en a un qui compte : chaque étage suit la même règle que le total.
+    const parReperes = lus.some((x) => x.instances.some((i) => i.nature === 'comptage' && compteAuTotal(i)))
+    const etages: EtageQ[] = lus.map(({ k, e, instances }) => ({
+      cle: k, planId: e.planId, page: e.page, rang: e.ordre, nom: e.nom, multiplicateur: e.mult, hauteur: e.hauteur, hauteurReglee: e.reglee,
+      instances,
+      derivees: deriveesPonderees(def.cle, instances.filter(compteAuTotal).map((i) => ({ i, mult: e.mult })), { parReperes }),
+      aValider: instances.filter((i) => i.aValider).length,
+    }))
     const toutes = etages.flatMap((e) => e.instances.filter(compteAuTotal).map((i) => ({ i, mult: e.multiplicateur })))
+    // Le bâtiment et ses annexes séparés, quand la classification en touche une.
+    const annexesTouchees = [...new Set(toutes.flatMap(({ i }) => (i.corps ? [i.corps] : [])))].sort((p, q) => p.localeCompare(q, 'fr'))
+    const parCorps = annexesTouchees.length
+      ? [null, ...annexesTouchees]
+        .map((corps) => ({ corps, xs: toutes.filter(({ i }) => (i.corps ?? null) === corps) }))
+        .filter((x) => x.xs.length > 0)
+        .map(({ corps, xs }) => ({ corps, derivees: deriveesPonderees(def.cle, xs, { parReperes }) }))
+      : null
     const aValider = siennes.filter((x) => x.aValider).length
     const sansEchelle = siennes.filter((x) => !x.aValider && x.valeur == null).length
     aValiderTotal += aValider
@@ -331,13 +426,88 @@ export function panneauDesQuantites(jeu: PlanPourQuantites[], options: OptionsQu
     classifications.push({
       ...def,
       etages,
-      derivees: deriveesPonderees(def.cle, toutes),
+      derivees: deriveesPonderees(def.cle, toutes, { parReperes }),
       aValider,
       sansEchelle,
       nombre: siennes.filter((x) => !x.brouillon).length,
+      ...(parCorps ? { parCorps } : {}),
     })
   }
   return { classifications, aValider: aValiderTotal, sansEchelle: sansEchelleTotal }
+}
+
+// ---------------------------------------------------------------- les annexes
+
+/** Un texte comparable : sans accents ni majuscules. */
+const sansAccents = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+/** Les mots qui désignent une annexe dans un libellé : « dépôt », « garage double » donne « garage » et « double ». */
+const motsDeLAnnexe = (nom: string) => sansAccents(nom).split(/[^a-z0-9]+/).filter((m) => m.length >= 4 && m !== 'emprise' && m !== 'annexe')
+
+/** Le nom d'une annexe d'après le libellé de son emprise : un corps de la lecture d'ensemble s'il y est nommé, sinon le libellé sans « Emprise du ». */
+function nomDeLAnnexe(libelle: string, corpsLus: string[]): string {
+  const t = sansAccents(libelle)
+  const lu = corpsLus.find((c) => motsDeLAnnexe(c).some((m) => t.includes(m)))
+  if (lu) return lu
+  const nu = libelle.replace(/^\s*emprise\b\s*(?:de la|de l['’]|du|des|de)?\s*/i, '').trim()
+  return nu ? `${nu.charAt(0).toUpperCase()}${nu.slice(1)}` : 'Annexe'
+}
+
+/** Le point qui situe une forme : le centre d'une surface, le milieu d'un tracé, le point d'un repère. */
+function pointDe(x: Pick<Brute, 'a' | 'nature'>): PlanPoint {
+  const pts = x.a.points
+  if (x.nature === 'surface') return centreDeSurface(pts)
+  return { x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length }
+}
+
+/**
+ * Le rattachement de chaque forme au bâtiment ou à l'une de ses annexes (un
+ * dépôt, un garage accolé), pour que le métré les sépare comme les pros.
+ *
+ * Sur un plan d'étage, une annexe a son emprise à elle, à côté de celle du
+ * bâtiment, la plus grande de la feuille : ce qui tombe dedans est à elle.
+ * Ailleurs (une élévation, une toiture), c'est le nom de la forme qui le dit
+ * (« Façade nord-est du dépôt »). En plan, le nom seul ne suffit pas : une
+ * cave appelée « Dépôt » est dans le bâtiment.
+ */
+function rattachementAuxAnnexes(
+  jeu: PlanPourQuantites[], brutes: Brute[], vueDe: (x: Brute) => string | null,
+): (x: Brute) => string | undefined {
+  // Les corps lus sur l'ensemble du jeu : le premier est le bâtiment, les suivants ses annexes.
+  const lecture = jeu.find((x) => x.feuilles.batiment)?.feuilles.batiment?.donnees
+  const corpsLus = (lecture?.corps ?? []).slice(1).map((c) => c.nom.trim()).filter(Boolean)
+
+  const parFeuille = new Map<string, { libelle: string; points: PlanPoint[]; aire: number }[]>()
+  for (const x of brutes) {
+    if (x.cle !== 'dalles' || x.aValider || x.brouillon || x.nature !== 'surface' || typeDe(x.a) !== 'emprise' || vueDe(x) !== 'plan_etage') continue
+    const k = `${x.planId}#${x.page}`
+    const libelle = (x.a.proposition?.libelle ?? x.a.text ?? '').trim()
+    parFeuille.set(k, [...(parFeuille.get(k) ?? []), { libelle, points: x.a.points, aire: airePolygone(x.a.points) }])
+  }
+  const principales = new Map<string, PlanPoint[]>()
+  const annexes = new Map<string, { nom: string; points: PlanPoint[] }[]>()
+  for (const [k, liste] of parFeuille) {
+    if (liste.length < 2) continue
+    const [principale, ...autres] = [...liste].sort((p, q) => q.aire - p.aire)
+    principales.set(k, principale.points)
+    annexes.set(k, autres.map((e) => ({ nom: nomDeLAnnexe(e.libelle, corpsLus), points: e.points })))
+  }
+  const noms = [...new Set([...corpsLus, ...[...annexes.values()].flat().map((e) => e.nom)])]
+  if (!noms.length) return () => undefined
+
+  return (x) => {
+    if (x.brouillon || !x.a.points.length) return undefined
+    const k = `${x.planId}#${x.page}`
+    if (vueDe(x) === 'plan_etage') {
+      const siennes = annexes.get(k)
+      if (!siennes) return undefined
+      const p = pointDe(x)
+      if (pointDansPolygone(p, principales.get(k)!)) return undefined
+      return siennes.find((e) => pointDansPolygone(p, e.points))?.nom
+    }
+    const t = sansAccents(x.a.proposition?.libelle ?? x.a.text ?? '')
+    return noms.find((n) => motsDeLAnnexe(n).some((m) => t.includes(m)))
+  }
 }
 
 /**
@@ -349,8 +519,23 @@ export function compteAuTotal(i: InstanceQ): boolean {
   return !i.aValider && !i.horsTotal && i.valeur != null
 }
 
-function deriveesDe(cle: CleClassification, instances: InstanceQ[], mult: number): QuantiteDerivee[] {
-  return deriveesPonderees(cle, instances.map((i) => ({ i, mult })))
+/** Le nombre de repères validés d'une catégorie dans tout le jeu, étages identiques compris. */
+export function nombreDeLaCategorie(panneau: Pick<PanneauQuantites, 'classifications'>, categorie: CategorieComptee): number {
+  const c = panneau.classifications.find((x) => x.cle === CLASSIFICATION_DE_CATEGORIE[categorie])
+  let n = 0
+  for (const e of c?.etages ?? []) for (const i of e.instances) if (i.categorie === categorie && compteAuTotal(i)) n += e.multiplicateur
+  return n
+}
+
+export interface OptionsDerivees {
+  /**
+   * Le nombre des fenêtres et des portes en façade vient des repères posés
+   * sur les plans d'étage dès que la classification en a : en plan, chaque
+   * baie se voit une fois, alors qu'en élévation celles des angles se
+   * cachent. Sans repère, il vient des formes dessinées. Par défaut : selon
+   * les formes données.
+   */
+  parReperes?: boolean
 }
 
 /**
@@ -358,37 +543,58 @@ function deriveesDe(cle: CleClassification, instances: InstanceQ[], mult: number
  * les étages identiques de sa feuille. Le tableau des métrés s'en sert aussi
  * pour ses sous-totaux : un même calcul, des chiffres qui concordent partout.
  */
-export function deriveesPonderees(cle: CleClassification, xs: { i: InstanceQ; mult: number }[]): QuantiteDerivee[] {
+export function deriveesPonderees(cle: CleClassification, xs: { i: InstanceQ; mult: number }[], options: OptionsDerivees = {}): QuantiteDerivee[] {
   const sum = (f: (i: InstanceQ) => number | null | undefined) => xs.reduce((s, { i, mult }) => s + (f(i) ?? 0) * mult, 0)
   const der = (i: InstanceQ, k: string) => i.derivees.find((x) => x.cle === k)?.valeur
   const nombre = (f: (i: InstanceQ) => boolean = () => true) => xs.reduce((s, { i, mult }) => s + (f(i) ? mult : 0), 0)
   const surfaces = (i: InstanceQ) => (i.nature === 'surface' ? i.valeur : 0)
   const longueurs = (i: InstanceQ) => (i.nature === 'longueur' ? i.valeur : 0)
+  const repere = (i: InstanceQ) => i.nature === 'comptage'
+  const parReperes = options.parReperes ?? xs.some(({ i }) => repere(i))
+  // Le nombre de baies : les repères, ou les formes dessinées, jamais les deux ensemble.
+  const baies = () => d('nombre', 'Nombre', nombre((i) => repere(i) === parReperes), 'pce')
+  // Là où il y a des surfaces, elles sont la quantité principale ; une feuille qui n'a que des repères donne son nombre.
+  const enSurface = xs.some(({ i }) => i.nature === 'surface')
+  const parCategorie = () => (CLASSIFICATION[cle].categories ?? [])
+    .map((c) => d(`cat-${c}`, CATEGORIE[c].libelle, nombre((i) => i.categorie === c), 'pce'))
+    .filter((x) => x.valeur > 0)
   switch (cle) {
     case 'pieces':
-      return [d('surface', 'Sol', sum(surfaces), 'm²'), d('plinthes', 'Plinthes', sum((i) => der(i, 'plinthes')), 'ml'), d('nombre', 'Pièces', nombre(), 'pce')]
+      return [
+        d('surface', 'Sol', sum(surfaces), 'm²'), d('plinthes', 'Plinthes', sum((i) => der(i, 'plinthes')), 'ml'),
+        d('parois', 'Parois', sum((i) => der(i, 'parois')), 'm²'), d('nombre', 'Pièces', nombre(), 'pce'),
+      ]
     case 'facades':
       return [d('brute', 'Brute', sum(surfaces), 'm²'), d('ouvertures', 'Ouvertures', sum((i) => der(i, 'ouvertures')), 'm²'), d('nette', 'Nette', sum((i) => der(i, 'nette')), 'm²')]
     case 'fenetres':
-    case 'portes':
-      return [d('nombre', 'Nombre', nombre(), 'pce'), d('surface', 'Surface', sum(surfaces), 'm²')]
-    case 'toiture':
-      return [d('surface', 'Surface', sum(surfaces), 'm²')]
+    case 'portes': {
+      const r = [baies(), d('surface', 'Surface', sum(surfaces), 'm²')]
+      return [...(enSurface ? r.reverse() : r), ...(cle === 'fenetres' ? [d('largeur', 'Largeurs (tablettes)', sum((i) => der(i, 'largeur')), 'ml')] : [])]
+    }
+    case 'toiture': {
+      const bord = sum((i) => der(i, 'perimetre'))
+      const r = [d('surface', 'Surface', sum(surfaces), 'm²'), ...(bord > 0 ? [d('perimetre', 'Bord', bord, 'ml')] : [])]
+      const fenetres = parCategorie()
+      return enSurface || !fenetres.length ? [...r, ...fenetres] : [...fenetres, ...r]
+    }
     case 'dalles': {
       const emprise = sum((i) => (i.typeZone === 'emprise' ? surfaces(i) : 0))
       const dalle = sum((i) => (i.typeZone !== 'emprise' ? surfaces(i) : 0))
+      const perimetre = sum((i) => der(i, 'perimetre'))
       const r = [d('emprise', 'Emprise', emprise, 'm²'), d('dalle', 'Dalles', dalle, 'm²')]
-      return emprise === 0 && dalle > 0 ? r.reverse() : r
+      return [...(emprise === 0 && dalle > 0 ? r.reverse() : r), ...(perimetre > 0 ? [d('perimetre', 'Périmètre', perimetre, 'ml')] : [])]
     }
+    case 'gardeCorps':
+      return [d('longueur', 'Longueur', sum(longueurs), 'ml'), d('nombre', 'Tronçons', nombre(), 'pce')]
+    case 'descentes':
+      return [d('longueur', 'Longueur', sum(longueurs), 'ml'), d('nombre', 'Descentes', nombre(), 'pce')]
     case 'murs':
       return [d('longueur', 'Longueur', sum(longueurs), 'ml'), d('face', 'Face', sum((i) => der(i, 'face')), 'm²'), ...(sum(surfaces) > 0 ? [d('surface', 'Surfaces', sum(surfaces), 'm²')] : [])]
-    case 'elements':
-      return [
-        d('nombre', 'Nombre', nombre(), 'pce'),
-        ...CLES_CATEGORIES
-          .map((c) => d(`cat-${c}`, CATEGORIE[c].libelle, nombre((i) => i.categorie === c), 'pce'))
-          .filter((x) => x.valeur > 0),
-      ]
+    case 'balcons':
+      return [d('nombre', 'Nombre', nombre(), 'pce')]
+    case 'portesInterieures':
+    case 'equipements':
+      return [d('nombre', 'Nombre', nombre(), 'pce'), ...parCategorie()]
     case 'libres': {
       const s = sum(surfaces), l = sum(longueurs)
       const r = [d('surface', 'Surfaces', s, 'm²'), d('longueur', 'Longueurs', l, 'ml')]
@@ -455,7 +661,7 @@ export function entreesSia416(panneau: PanneauQuantites): EntreeEtageSia416[] {
       for (const i of e.instances) {
         if (i.aValider || i.brouillon || i.valeur == null || i.nature !== 'surface') continue
         const x = entree(e)
-        if (c.cle === 'pieces') x.pieces.push({ id: i.id, nom: i.nom, surface: i.valeur, affectation: i.sia416 ?? null })
+        if (c.cle === 'pieces') x.pieces.push({ id: i.id, nom: i.nom, surface: i.valeur, affectation: i.sia416 ?? null, ...(i.horsEmprise ? { horsEmprise: true } : {}) })
         else if (i.typeZone === 'emprise') x.emprises.push(i.valeur)
         else x.dalles.push(i.valeur)
       }

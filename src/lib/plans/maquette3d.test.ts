@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { PlanAnnotation, TypeZoneIA } from '../api-types'
 import type { CategorieComptee } from '../base-cfc/comptages'
-import { ALLEGE, LINTEAU, maquetteDuJeu, surfaceDe } from './maquette3d'
+import { ALLEGE, LINTEAU, maquetteDuJeu, surfaceDe, type Pt } from './maquette3d'
 import type { PlanPourQuantites } from './quantites'
 
 /** 10 px par mètre sur toutes les pages. */
@@ -98,10 +98,92 @@ describe('la maquette 3D des métrés', () => {
     expect(Math.min(...pts.map((p) => p[1])) + Math.max(...pts.map((p) => p[1]))).toBeCloseTo(0)
   })
 
+  it('cale les niveaux sur le corps principal : une annexe du rez ne décale pas le rez', () => {
+    // Un garage de 5 × 4 accolé à l'est du rez ; les étages n'ont que le bâtiment.
+    const avecGarage = maquetteDuJeu([{
+      plan: {
+        id: 'g', name: 'Jeu', mimeType: 'application/pdf', scalePxPerM: null,
+        annotations: [ECHELLE, ...etage(1, [rect(1, 12, 0, 5, 4, 'emprise', { text: 'Garage' })]), ...etage(2)],
+      },
+      feuilles: { pages: { 1: { type: 'plan_etage', niveau: 'Rez' }, 2: { type: 'plan_etage', niveau: '1er' } } },
+    }])
+    const [rezG, premier] = avecGarage.niveaux.map((x) => x.feuille.dalle.flat(2))
+    const etendue = (pts: Pt[], k: 0 | 1) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]
+    // Le bâtiment du 1er tombe pile sur celui du rez, centré ; le garage déborde à l'est, de 5 m.
+    expect(etendue(premier, 0)).toEqual([-6, 6])
+    expect(etendue(premier, 1)).toEqual([-4.5, 4.5])
+    expect(etendue(rezG, 0)).toEqual([-6, 11])
+    expect(etendue(rezG, 1)).toEqual([-4.5, 4.5])
+  })
+
+  it('garde la place d’une feuille dessinée au même endroit, et centre celle qui ne l’est pas', () => {
+    const mont = (sousSol: PlanAnnotation, premier: PlanAnnotation[]) => maquetteDuJeu([{
+      plan: { id: 's', name: 'Jeu', mimeType: 'application/pdf', scalePxPerM: null, annotations: [ECHELLE, ...etage(1), sousSol, ...premier] },
+      feuilles: { pages: { 1: { type: 'plan_etage', niveau: 'Rez' }, 2: { type: 'plan_etage', niveau: '1er' }, 3: { type: 'plan_etage', niveau: 'Sous-sol' } } },
+    }])
+    // Un sous-sol plus long de 4 m vers l'est, dessiné au même endroit : il déborde à l'est, pas des deux côtés.
+    const s = mont(rect(3, 0, 0, 16, 9, 'emprise'), [])
+    const sous = s.niveaux.find((x) => x.rang === -1)!.feuille.dalle.flat(2)
+    expect(Math.min(...sous.map((p) => p[0]))).toBeCloseTo(-6)
+    expect(Math.max(...sous.map((p) => p[0]))).toBeCloseTo(10)
+    // Un 1er dessiné ailleurs sur sa page : recentré sur le rez.
+    const d = mont(rect(3, 0, 0, 12, 9, 'emprise'), [rect(2, 40, 25, 12, 9, 'emprise')])
+    const haut = d.niveaux.find((x) => x.rang === 1)!.feuille.dalle.flat(2)
+    expect(Math.min(...haut.map((p) => p[0]))).toBeCloseTo(-6)
+    expect(Math.min(...haut.map((p) => p[1]))).toBeCloseTo(-4.5)
+  })
+
+  it('pose chaque baie à sa hauteur : soupirail sous le plafond, porte-fenêtre depuis le sol, cotes de la lecture', () => {
+    const textes = new Map<string, string>()
+    const baie = (page: number, x: number, nom: string): PlanAnnotation => {
+      const id = `b${n++}`
+      textes.set(id, nom)
+      return { id, type: 'repere', page, points: [{ x: x * 10, y: 0 }], text: nom, repere: { categorie: 'fenetre', numero: n } }
+    }
+    const avec = maquetteDuJeu([{
+      plan: {
+        id: 'h', name: 'Jeu', mimeType: 'application/pdf', scalePxPerM: null,
+        annotations: [
+          ECHELLE, ...etage(1), ...etage(3),
+          baie(1, 3, 'Fenêtre salle de bains'), baie(1, 8, 'Porte-fenêtre séjour'), baie(1, 5, 'Fenêtre chambre, sud'),
+          baie(3, 3, 'Soupirail 100×40'), baie(3, 8, 'Fenêtre cave'),
+        ],
+      },
+      feuilles: { pages: { 1: { type: 'plan_etage', niveau: 'Rez' }, 3: { type: 'plan_etage', niveau: 'Sous-sol' } } },
+    }], {
+      lecture: {
+        niveaux: [{ nom: 'Sous-sol 1', altitude: -2.6, hauteur: 2.6 }, { nom: 'Rez-de-chaussée', altitude: 0, hauteur: 3 }],
+        ouvertures: [
+          { facade: 'sud', niveau: 'Rez-de-chaussée', nombre: 3, genre: 'fenêtre', cotes: '1.00 × 0.70', dansAngle: false },
+          { facade: 'sud', niveau: 'Rez-de-chaussée', nombre: 1, genre: 'fenêtre', cotes: '1.20 × 1.30', dansAngle: false },
+          { facade: 'Sud', niveau: 'Rez-de-chaussée', nombre: 3, genre: 'fenêtre', cotes: '1.20 × 1.30', dansAngle: false },
+          { facade: 'nord', niveau: 'Rez-de-chaussée', nombre: 6, genre: 'fenêtre', cotes: '0.90 × 1.10', dansAngle: false },
+          { facade: 'sud', niveau: 'Rez-de-chaussée', nombre: 2, genre: 'porte-fenêtre', cotes: '1.20 × 2.20', dansAngle: false },
+          { facade: 'sud', niveau: 'Sous-sol 1', nombre: 4, genre: 'fenêtre', cotes: '0.80 × 0.60', dansAngle: false },
+        ],
+      },
+    })
+    const de = (rang: number, texte: string) => avec.niveaux.find((x) => x.rang === rang)!.feuille.ouvertures.find((o) => textes.get(o.id)?.startsWith(texte))!
+    // Les hauteurs d'étage des coupes : 2,60 m au sous-sol, 3 m au rez.
+    expect(avec.niveaux.map((x) => [x.nom, x.z])).toEqual([['Sous-sol', -2.6], ['Rez', 0]])
+    // Au rez, la salle de bains prend la petite fenêtre, 1,00 × 0,70 : haut au linteau, allège à 1,40 m.
+    expect(de(0, 'Fenêtre salle')).toMatchObject({ largeur: 1, bas: expect.closeTo(1.4, 6), haut: LINTEAU })
+    // La chambre au sud prend la fenêtre la plus fréquente de sa façade, 1,20 × 1,30, sur une allège de 0,90 m.
+    expect(de(0, 'Fenêtre chambre')).toMatchObject({ largeur: 1.2, bas: expect.closeTo(0.9, 6), haut: expect.closeTo(2.2, 6) })
+    expect(de(0, 'Porte-fenêtre')).toMatchObject({ largeur: 1.2, bas: 0, haut: 2.2 })
+    // Au sous-sol (2,40 m sous dalle), le soupirail coté 100×40 se loge sous le plafond ; la fenêtre suit la lecture.
+    expect(de(-1, 'Soupirail')).toMatchObject({ largeur: 1, bas: expect.closeTo(1.9, 6), haut: expect.closeTo(2.3, 6) })
+    expect(de(-1, 'Fenêtre')).toMatchObject({ largeur: 0.8, bas: expect.closeTo(1.5, 6), haut: LINTEAU })
+    // Les murs se montent d'une hauteur de baie à la suivante.
+    const coupes = avec.niveaux.find((x) => x.rang === -1)!.feuille.murs.map((b) => b.bas)
+    // Porte 0 à 2,10 ; fenêtre 1,50 à 2,10 ; soupirail 1,90 à 2,30 ; plafond à 2,40.
+    expect(coupes).toEqual([0, 1.5, 1.9, 2.1, 2.3])
+  })
+
   it('déduit l’emprise des pièces quand le plan n’en a pas', () => {
     const combles = m.niveaux.find((x) => x.nom === 'Combles')!.feuille
     // La pièce de 4 × 3 élargie de 15 cm de chaque côté : un mur de 4,3 × 3,3 − 12 m².
-    expect(surfaceDe(combles.murs[2].forme)).toBeCloseTo(4.3 * 3.3 - 12, 3)
+    expect(surfaceDe(combles.murs[0].forme)).toBeCloseTo(4.3 * 3.3 - 12, 3)
     expect(combles.pieces[0].surface).toBeCloseTo(12)
   })
 

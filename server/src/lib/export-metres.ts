@@ -3,8 +3,9 @@
  *
  * Le navigateur calcule le métré : c'est lui qui tient les plans, leurs
  * échelles et les formes validées (src/lib/plans/export-metres.ts). Le serveur
- * le met en forme avec la bibliothèque de l'export des diagnostics : trois
- * onglets (Récapitulatif, Détail, SIA 416), en-têtes figées, quantités au
+ * le met en forme avec la bibliothèque de l'export des diagnostics : la
+ * nomenclature (le tableau croisé des pros, par façade et par niveau), puis
+ * trois onglets (Récapitulatif, Détail, SIA 416), en-têtes figées, quantités au
  * centième, totaux en gras, et la mention qui rappelle que les surfaces SIA
  * 416 sont à vérifier.
  *
@@ -52,11 +53,24 @@ const ligneSia = z.object({
   estTotal: z.boolean(),
 });
 
+const sectionNomenclature = z.object({
+  titre: texte(80),
+  colonnes: z.array(texte(200)).max(60),
+  lignes: z.array(z.object({
+    element: texte(200),
+    quantite: texte(120),
+    unite: z.enum(UNITES),
+    valeurs: z.array(nombre.nullable()).max(60),
+    total: nombre,
+  })).max(2000),
+});
+
 export const exportMetresSchema = z.object({
   batiment: texte(200),
   adresse: texte(300),
   le: texte(20),
   mention: texte(120),
+  nomenclature: z.array(sectionNomenclature).max(10).optional(),
   recapitulatif: z.array(ligneRecap).max(5000),
   detail: z.array(ligneDetail).max(20000),
   sia416: z.array(ligneSia).max(5000),
@@ -100,6 +114,26 @@ export async function classeurDuMetre(m: ExportMetres): Promise<Buffer> {
   wb.creator = "Diagly";
   wb.created = new Date();
   const titre = `Métré · ${m.batiment}${m.adresse ? ` · ${m.adresse}` : ""} · ${m.le}`;
+
+  // Nomenclature : le tableau croisé des pros, chaque élément par façade puis par niveau.
+  if (m.nomenclature?.length) {
+    const largeur = Math.max(...m.nomenclature.map((s) => s.colonnes.length));
+    const n = feuille(wb, "Nomenclature", titre, ["Élément", "Quantité", "Unité"], [30, 22, 8, ...Array(largeur + 1).fill(16)]);
+    n.views = [{ state: "frozen", ySplit: 2, xSplit: 3 }];
+    for (const [k, s] of m.nomenclature.entries()) {
+      if (k > 0) n.addRow([]);
+      const tete = n.addRow([t(s.titre), "", "", ...s.colonnes.map(t), "Total"]);
+      enGras(tete);
+      for (let c = 4; c <= s.colonnes.length + 4; c++) tete.getCell(c).alignment = { horizontal: "right", wrapText: true };
+      for (const l of s.lignes) {
+        if (l.element) n.addRow([]).height = 4;
+        const row = n.addRow([t(l.element), t(l.quantite), l.unite, ...l.valeurs, l.total]);
+        if (l.element) row.getCell(1).font = { bold: true };
+        for (let c = 4; c <= l.valeurs.length + 4; c++) formatQuantite(row.getCell(c), l.unite);
+        row.getCell(l.valeurs.length + 4).font = { bold: true };
+      }
+    }
+  }
 
   // Récapitulatif : chaque classification détaillée par étage, puis ses totaux.
   const r = feuille(wb, "Récapitulatif", titre, ["Classification", "Étage", "Désignation", "Quantité", "Unité", "Détail"], [22, 30, 26, 14, 8, 34]);

@@ -94,7 +94,7 @@ describe('les lignes du tableau', () => {
     expect(ligne(sejour.id).ouvrage).toEqual({ id: 'o281', cfcCode: '281', libelle: 'Revêtements de sol' })
     expect(ligne(couloir.id).ouvrage).toBeNull()
     expect(ligne(couloir.id).rattachable).toBe(true)
-    expect(lignes.find((l) => l.classification === 'elements')!.rattachable).toBe(false)
+    expect(lignes.find((l) => l.nature === 'comptage')!.rattachable).toBe(false)
   })
 
   it('donne la catégorie SIA 416 des pièces : le choix, sinon le nom du local, à valider compris', () => {
@@ -110,7 +110,7 @@ describe('les lignes du tableau', () => {
     expect(ligne(couloir.id).provenance).toBe('manuel')
     expect(ligne(bain.id)).toMatchObject({ provenance: 'ia_aimantee', statut: 'a_valider', compte: false, confiance: 'basse' })
     expect(ligne(fenetre.id)).toMatchObject({ provenance: 'ia', confiance: 'moyenne' })
-    expect(lignes.filter((l) => l.classification === 'elements').map((l) => l.provenance)).toEqual(['ia', 'symbole', 'ia'])
+    expect(lignes.filter((l) => l.nature === 'comptage').map((l) => l.provenance)).toEqual(['ia', 'ia', 'symbole'])
   })
 })
 
@@ -169,7 +169,7 @@ describe('les sous-totaux', () => {
 describe('filtrer et trier', () => {
   it('filtre sur le statut et la classification', () => {
     const aValider = filtrerLignes(lignes, { ...SANS_FILTRE, statut: 'a_valider' })
-    expect(aValider.map((l) => l.id).sort()).toEqual([bain.id, fenetre.id, lignes.find((l) => l.instance.aValider && l.classification === 'elements')!.id].sort())
+    expect(aValider.map((l) => l.id).sort()).toEqual([bain.id, fenetre.id, lignes.find((l) => l.instance.aValider && l.nature === 'comptage')!.id].sort())
     expect(filtrerLignes(lignes, { ...SANS_FILTRE, classification: 'murs' }).map((l) => l.id)).toEqual([mur.id])
     // Les lignes à valider se voient, leurs totaux restent nuls.
     const v = vue({ filtres: { ...SANS_FILTRE, statut: 'a_valider' } })

@@ -5,8 +5,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   X, Hand, MousePointer2, Crosshair, Ruler, ArrowUpRight, StickyNote, Hash, Pencil,
   ZoomIn, ZoomOut, Undo2, Redo2, Check, Trash2, Loader2, ChevronLeft, ChevronRight, Maximize, Download, Link2, Layers,
-  AlertTriangle, PaintBucket, CircleDot, Tags, Scissors, ScanSearch,
+  AlertTriangle, PaintBucket, CircleDot, Tags, Scissors, ScanSearch, PenLine, Settings2,
 } from 'lucide-react'
+import { BulleFixe } from '@/components/metres/MenuMetres'
 import { api, type CorpsMajPlan } from '@/lib/api'
 import type { ApiPlan, PlanAnnotation, PlanAnnotationType, PlanPoint, TypeZoneIA } from '@/lib/api-types'
 import type { PoigneeEditeur } from '@/components/metres/moteur'
@@ -116,6 +117,13 @@ const TOOLS: { key: Tool; icon: typeof Ruler; label: string; touche?: string }[]
   { key: 'note', icon: StickyNote, label: 'Note' },
   { key: 'reference', icon: Layers, label: 'Référence' },
 ]
+
+/**
+ * Dans les Métrés, les outils d'annotation (dessin, flèche, note) ne mesurent
+ * rien : ils se rangent sous un seul bouton « Annoter », et le rail ne garde
+ * en vue que les outils du métré.
+ */
+const OUTILS_ANNOTER: Tool[] = ['draw', 'arrow', 'note']
 
 /** Les touches des outils, en minuscules. */
 const TOUCHES: Record<string, Tool> = { v: 'select', a: 'hatch', l: 'measure', c: 'count', f: 'fill', x: 'cut' }
@@ -288,6 +296,8 @@ export interface ClassementActif {
   typeZone: TypeZoneIA | null
   /** Pour un comptage : la catégorie des repères posés. */
   categorie?: CategorieComptee
+  /** Pour un comptage sans catégorie imposée : celles entre lesquelles choisir, la première d'abord. */
+  categories?: readonly CategorieComptee[]
   jeton: number
 }
 
@@ -399,6 +409,9 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
   const [categorieComptage, setCategorieComptage] = useState<CategorieComptee>('porte_interieure')
   /** Nom et quantité écrits au centre de chaque zone validée. */
   const [etiquettes, setEtiquettes] = useState(true)
+  // Les réglages d'affichage (unité, arrondi, fond), rangés dans une bulle.
+  const [reglagesOuverts, setReglagesOuverts] = useState(false)
+  const [ancreReglages, setAncreReglages] = useState<HTMLButtonElement | null>(null)
   /** Un message bref posé sur la scène : un remplissage refusé, par exemple. */
   const [avisScene, setAvisScene] = useState<string | null>(null)
   const avisMinuterie = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1620,7 +1633,8 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
   useEffect(() => {
     if (!classementActif) return
     const outil: Tool = classementActif.outil === 'longueur' ? 'measure' : classementActif.outil === 'comptage' ? 'count' : 'hatch'
-    if (classementActif.categorie) setCategorieComptage(classementActif.categorie)
+    const categorie = classementActif.categorie ?? classementActif.categories?.[0]
+    if (categorie) setCategorieComptage(categorie)
     if (!(etalonne || outil === 'count')) return
     setTool(outil)
     setPending(null)
@@ -1864,10 +1878,16 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
             l'écran : ses dernières pastilles s'arrêtent au-dessus de la barre
             d'accueil de l'iPad, qui se superpose à la page dans l'app. */}
         <nav ref={railRef} className="hidden w-20 shrink-0 flex-col gap-0.5 overflow-y-auto border-r p-2 pb-[calc(var(--safe-bottom)+0.5rem)] sm:flex" aria-label="Outils" data-visite={encastre ? 'metres-outils' : undefined}>
-          {outilsProposes.map((t) => (
-            <BoutonOutil key={t.key} outil={t} actif={tool === t.key} bloque={!outilAutorise(t.key)} onChoisir={choisirOutil} />
-          ))}
-          <div className="mt-3 border-t pt-3">
+          {outilsProposes.map((t) => {
+            if (encastre && OUTILS_ANNOTER.includes(t.key)) {
+              return t.key === 'draw'
+                ? <BoutonAnnoter key="annoter" outils={outilsProposes.filter((x) => OUTILS_ANNOTER.includes(x.key))} tool={tool} onChoisir={choisirOutil} />
+                : null
+            }
+            return <BoutonOutil key={t.key} outil={t} actif={tool === t.key} bloque={!outilAutorise(t.key)} onChoisir={choisirOutil} />
+          })}
+          {/* Dans les Métrés, la couleur vient du classement (façades, pièces…) : pas de palette. */}
+          {!encastre && <div className="mt-3 border-t pt-3">
             <p className="mb-1.5 px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Couleur</p>
             <div className="flex flex-col items-center gap-2">
               {COLORS.map((c) => (
@@ -1880,7 +1900,7 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
                 />
               ))}
             </div>
-          </div>
+          </div>}
         </nav>
 
         <div className="relative flex min-w-0 flex-1 flex-col">
@@ -2029,7 +2049,10 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
 
             {/* Compter : la catégorie des repères posés à chaque toucher. */}
             {tool === 'count' && !loading && !(classementActif?.outil === 'comptage' && classementActif.categorie) && (
-              <ChoixCategorie haut={hautDuPanneau} choisie={categorieComptage} onChoisir={setCategorieComptage} />
+              <ChoixCategorie
+                haut={hautDuPanneau} choisie={categorieComptage} onChoisir={setCategorieComptage}
+                parmi={classementActif?.outil === 'comptage' ? classementActif.categories : undefined}
+              />
             )}
 
             {(avisScene || remplissageEnCours) && (
@@ -2141,7 +2164,7 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
               ))}
             </div>
             <div className="flex items-center gap-3 overflow-x-auto px-3 py-2 text-xs text-muted-foreground sm:px-4">
-              <div className="flex shrink-0 items-center gap-1.5 sm:hidden">
+              <div className={cn('flex shrink-0 items-center gap-1.5 sm:hidden', encastre && 'hidden')}>
                 {COLORS.map((c) => (
                   <button
                     key={c}
@@ -2164,42 +2187,58 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
                 <Tags className="h-3.5 w-3.5" />Étiquettes
               </button>
 
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span className="hidden sm:inline">Unité</span>
-                <div className="flex rounded-lg bg-muted p-0.5">
-                  {(['m', 'cm', 'mm'] as const).map((u) => (
-                    <button key={u} onClick={() => setUnit(u)}
-                      className={cn('rounded-md px-2 py-1 font-medium transition-colors', unit === u ? 'bg-background text-foreground shadow-sm' : 'hover:text-foreground')}>
-                      {u}
-                    </button>
-                  ))}
+              {/* L'unité, l'arrondi des cotes et le fond se règlent rarement : ils sont rangés. */}
+              <button
+                ref={setAncreReglages}
+                onClick={() => setReglagesOuverts((o) => !o)}
+                aria-expanded={reglagesOuverts}
+                className={cn('flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 font-medium transition-colors pointer-coarse:min-h-11',
+                  reglagesOuverts ? 'bg-foreground text-background' : 'bg-muted hover:text-foreground')}
+                title="Unité, arrondi des cotes, fond du plan"
+              >
+                <Settings2 className="h-3.5 w-3.5" />Réglages
+                <span className="hidden font-normal text-muted-foreground sm:inline">{unit}{arrondi ? ` · ${ARRONDIS.find((a) => a.pas === arrondi)?.label ?? ''}` : ''}</span>
+              </button>
+              <BulleFixe ouverte={reglagesOuverts} ancre={ancreReglages} placement="haut" onFermer={() => setReglagesOuverts(false)}>
+                <div className="space-y-2.5 p-1.5 text-xs text-muted-foreground">
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Unité</span>
+                    <div className="flex rounded-lg bg-muted p-0.5">
+                      {(['m', 'cm', 'mm'] as const).map((u) => (
+                        <button key={u} onClick={() => setUnit(u)}
+                          className={cn('rounded-md px-2 py-1 font-medium transition-colors', unit === u ? 'bg-background text-foreground shadow-sm' : 'hover:text-foreground')}>
+                          {u}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Arrondi des cotes</span>
+                    <div className="flex rounded-lg bg-muted p-0.5">
+                      {ARRONDIS.map((a) => (
+                        <button key={a.label} onClick={() => setArrondi(a.pas)}
+                          className={cn('rounded-md px-2 py-1 font-medium transition-colors', arrondi === a.pas ? 'bg-background text-foreground shadow-sm' : 'hover:text-foreground')}>
+                          {a.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Fond du plan</span>
+                    <div className="flex items-center gap-1.5">
+                      {FONDS.map((c) => (
+                        <button key={c} onClick={() => setBgColor(c)}
+                          className={cn('h-5 w-5 rounded-full border ring-offset-2', bgColor === c && 'ring-2 ring-foreground')}
+                          style={{ backgroundColor: c }} />
+                      ))}
+                      <label className="relative h-5 w-5 cursor-pointer overflow-hidden rounded-full border" title="Autre couleur">
+                        <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" />
+                        <span className="absolute inset-0" style={{ background: 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' }} />
+                      </label>
+                    </div>
+                  </div>
                 </div>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span className="hidden sm:inline">Arrondi des cotes</span>
-                <div className="flex rounded-lg bg-muted p-0.5">
-                  {ARRONDIS.map((a) => (
-                    <button key={a.label} onClick={() => setArrondi(a.pas)}
-                      className={cn('rounded-md px-2 py-1 font-medium transition-colors', arrondi === a.pas ? 'bg-background text-foreground shadow-sm' : 'hover:text-foreground')}>
-                      {a.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span className="hidden sm:inline">Fond</span>
-                {FONDS.map((c) => (
-                  <button key={c} onClick={() => setBgColor(c)}
-                    className={cn('h-5 w-5 rounded-full border ring-offset-2', bgColor === c && 'ring-2 ring-foreground')}
-                    style={{ backgroundColor: c }} />
-                ))}
-                <label className="relative h-5 w-5 cursor-pointer overflow-hidden rounded-full border" title="Autre couleur">
-                  <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" />
-                  <span className="absolute inset-0" style={{ background: 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' }} />
-                </label>
-              </div>
+              </BulleFixe>
 
               {isPdf && numPages > 1 && !encastre && (
                 <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -2387,6 +2426,51 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
   )
 }
 
+/** « Annoter » : dessin, flèche et note, rangés sous un seul bouton du rail. */
+function BoutonAnnoter({ outils, tool, onChoisir }: {
+  outils: { key: Tool; icon: typeof Ruler; label: string; touche?: string }[]
+  tool: Tool
+  onChoisir: (k: Tool) => void
+}) {
+  const [ouvert, setOuvert] = useState(false)
+  const [ancre, setAncre] = useState<HTMLButtonElement | null>(null)
+  const actif = outils.some((o) => o.key === tool)
+  const courant = outils.find((o) => o.key === tool)
+  const Icon = courant?.icon ?? PenLine
+  return (
+    <>
+      <button
+        ref={setAncre}
+        onClick={() => setOuvert((o) => !o)}
+        aria-expanded={ouvert}
+        aria-pressed={actif}
+        title="Annoter : dessin, flèche, note"
+        className={cn('flex shrink-0 flex-col items-center gap-1 rounded-lg px-1 py-2 transition-colors',
+          actif ? 'bg-blue-50 font-semibold text-blue-700' : 'text-neutral-600 hover:bg-black/[0.03] hover:text-neutral-900')}
+      >
+        <Icon className="h-4 w-4 shrink-0" />
+        <span className="text-[10px] font-medium leading-tight">{courant?.label ?? 'Annoter'}</span>
+      </button>
+      <BulleFixe ouverte={ouvert} ancre={ancre} placement="droite" onFermer={() => setOuvert(false)}>
+        {outils.map((o) => {
+          const I = o.icon
+          return (
+            <button
+              key={o.key}
+              onClick={() => { setOuvert(false); onChoisir(o.key) }}
+              aria-pressed={tool === o.key}
+              className={cn('flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors pointer-coarse:min-h-11',
+                tool === o.key ? 'bg-blue-50 font-medium text-blue-700' : 'hover:bg-muted')}
+            >
+              <I className="h-4 w-4" />{o.label}
+            </button>
+          )
+        })}
+      </BulleFixe>
+    </>
+  )
+}
+
 function BoutonOutil({ outil, actif, bloque, onChoisir, compact }: {
   outil: { key: Tool; icon: typeof Ruler; label: string; touche?: string }
   actif: boolean
@@ -2422,10 +2506,12 @@ function BoutonOutil({ outil, actif, bloque, onChoisir, compact }: {
  * un repère posé à la main rejoint les siens dans le panneau des quantités,
  * et part avec eux au dossier.
  */
-function ChoixCategorie({ haut, choisie, onChoisir }: {
+function ChoixCategorie({ haut, choisie, onChoisir, parmi }: {
   haut: number
   choisie: CategorieComptee
   onChoisir: (c: CategorieComptee) => void
+  /** Les catégories proposées ; toutes sans elles. */
+  parmi?: readonly CategorieComptee[]
 }) {
   return (
     <div
@@ -2435,7 +2521,7 @@ function ChoixCategorie({ haut, choisie, onChoisir }: {
     >
       <p className="px-1.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Compter</p>
       <div className="grid grid-cols-2 gap-0.5 sm:grid-cols-1">
-        {CLES_CATEGORIES.map((c) => (
+        {(parmi ?? CLES_CATEGORIES).map((c) => (
           <button
             key={c}
             onClick={() => onChoisir(c)}

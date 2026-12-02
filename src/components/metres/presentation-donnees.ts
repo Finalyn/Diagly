@@ -23,6 +23,7 @@ import {
 } from '@/lib/plans/presentation'
 import { entreesSia416, panneauDesQuantites, type PanneauQuantites } from '@/lib/plans/quantites'
 import { surfacesSia416, type Sia416 } from '@/lib/plans/sia416'
+import { metreParCfc } from '@/lib/plans/par-cfc'
 
 /** Les plans du jeu, entiers : la présentation en rend les fichiers. */
 export type JeuDePlans = { plan: ApiPlan; feuilles: FeuillesPlan }[]
@@ -71,9 +72,10 @@ export function usePresentation({ jeu, panneau, sia, projet, items, options }: {
   const batiment = projet?.name ?? 'Bâtiment'
   const adresse = adresseDu(projet)
   const garde = useMemo(() => photoDeGarde(items, projet?.photoDeGarde) ?? null, [items, projet?.photoDeGarde])
+  const cfc = useMemo(() => metreParCfc(panneau, sia), [panneau, sia])
   const diapositives = useMemo(
-    () => composerPresentation(elements, sia, { batiment, adresse, date, ouvrages, photoDeGarde: garde }, options),
-    [elements, sia, batiment, adresse, date, ouvrages, garde, options],
+    () => composerPresentation(elements, sia, { batiment, adresse, date, ouvrages, photoDeGarde: garde, cfc }, options),
+    [elements, sia, batiment, adresse, date, ouvrages, garde, cfc, options],
   )
   const plans = useMemo(() => new Map(jeu.map((x) => [x.plan.id, x.plan])), [jeu])
   const photosDisponibles = useMemo(() => elements.some((e) => photosDeLElement(e, ouvrages).length > 0), [elements, ouvrages])

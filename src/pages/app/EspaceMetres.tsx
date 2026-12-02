@@ -63,7 +63,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useFicheDepuisPlans } from '@/components/metres/fiche-depuis-plans'
 import {
-  AlertCircle, AlertTriangle, ChevronLeft, Compass, FileSpreadsheet, FolderOpen, Layers, ListChecks, Loader2, Map as Carte, Plus, Presentation,
+  AlertCircle, AlertTriangle, ChevronLeft, Compass, Download, FileSpreadsheet, FolderOpen, Layers, ListChecks, Loader2, Map as Carte, MoreHorizontal, Plus, Presentation,
   Box, ScanLine, SendHorizontal, Square, Table2, X,
 } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -78,12 +78,14 @@ import { reporterSurLOuvrage, useOuvragesDuProjet } from '@/components/plans/ouv
 import { useMoteurMetres, type EtatFile, type MoteurMetres, type PoigneeEditeur } from '@/components/metres/moteur'
 import { useNombreDePages } from '@/components/metres/pages'
 import { NavigateurFeuilles, type GroupeDeFeuilles } from '@/components/metres/NavigateurFeuilles'
-import { PanneauQuantites, type ActionsPanneau } from '@/components/metres/PanneauQuantites'
+import { PanneauCfc, PanneauQuantites, PanneauSia416, type ActionsPanneau } from '@/components/metres/PanneauQuantites'
+import { MenuMetres } from '@/components/metres/MenuMetres'
 import { CarteRevue } from '@/components/metres/RevueMetres'
 import { CarteRechercheSymbole, type ResultatSymbole } from '@/components/metres/RechercheSymbole'
 import { chercherDansLeJeu } from '@/components/metres/symboles'
 import { ReportDossier } from '@/components/metres/ReportDossier'
 import { CartesTableau, TableauMetres, type ActionsTableau } from '@/components/metres/TableauMetres'
+import { nomenclatureDuMetre } from '@/lib/plans/nomenclature'
 import { ScannerPlans } from '@/components/metres/ScannerPlans'
 import { ExempleMetres } from '@/components/metres/ExempleMetres'
 import { FenetrePresentation } from '@/components/metres/FenetrePresentation'
@@ -363,7 +365,12 @@ export function EspaceMetres() {
   const classementEditeur: ClassementActif | null = useMemo(() => {
     if (!classement) return null
     const d = CLASSIFICATION[classement.cle]
-    return { libelle: d.titre, couleur: d.couleur, outil: d.outil, typeZone: d.typeZone, jeton: classement.jeton }
+    // Une classification de repères pose sa catégorie, ou laisse choisir entre les siennes.
+    const categories = d.outil === 'comptage' ? d.categories : undefined
+    return {
+      libelle: d.titre, couleur: d.couleur, outil: d.outil, typeZone: d.typeZone, jeton: classement.jeton,
+      ...(categories?.length === 1 ? { categorie: categories[0] } : categories?.length ? { categories } : {}),
+    }
   }, [classement])
 
   const actions: ActionsPanneau = {
@@ -393,6 +400,7 @@ export function EspaceMetres() {
       ouvrages,
     })
   }, [vue, jeu, panneau, sia, ouvrages])
+  const nomenclature = useMemo(() => (vue === 'tableau' ? nomenclatureDuMetre(panneau, jeu) : []), [vue, panneau, jeu])
   const feuilleDuTableau = useMemo(() => {
     if (vue !== 'tableau' || !tableauSurLaFeuille || !selection) return null
     const g = groupes.find((x) => x.plan.id === selection.planId)
@@ -555,7 +563,14 @@ export function EspaceMetres() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- etat.version suit les écritures de la file
   }, [planCourant, selection, moteur, etat.version, versPage, enregistrer, panneauFeuille, definirPoignee, diffuseur, cible, masquee, classementEditeur, finClassement, revue, chercherSymbole, marques])
 
-  const [onglet, setOnglet] = useState<'quantites' | 'feuille'>('quantites')
+  const [onglet, setOnglet] = useState<'quantites' | 'cfc' | 'sia' | 'feuille'>('quantites')
+  // L'onglet de la feuille porte le nom de la feuille affichée : on sait toujours ce qu'on regarde.
+  const nomDeLaPage = useMemo(() => {
+    if (!selection) return 'Feuille'
+    const g = groupes.find((x) => x.plan.id === selection.planId)
+    const f = g?.feuilles.find((x) => x.page === selection.page)?.feuille
+    return f?.niveau?.trim() || f?.titre?.trim() || `Page ${selection.page}`
+  }, [selection, groupes])
   const aValiderFeuille = toutes.find((f) => f.planId === selection?.planId && f.page === selection?.page)?.aValider ?? 0
 
   const corriger = useCallback((f: RefFeuille, patch: Partial<Pick<FeuillePlan, ChampCorrigeable>>) => moteur.corriger(f.planId, f.page, patch), [moteur])
@@ -664,6 +679,8 @@ export function EspaceMetres() {
     restantes: toutes.filter((f) => f.etat === 'en_file' || f.etat === 'en_cours').length,
     erreurs: toutes.filter((f) => f.etat === 'erreur').length,
     aAnalyser: toutes.filter((f) => f.etat === 'aucune' || f.etat === 'erreur').length,
+    // Hors métré : un plan de situation, une page de garde, mis de côté avec leur raison.
+    ecartees: toutes.filter((f) => f.etat === 'ecartee').map((f) => libelleFeuille(f.feuille, f.page)),
   }), [toutes])
 
   const compteursDePages = plans.map((p) => <CompteurDePages key={p.id} plan={p} moteur={moteur} />)
@@ -746,23 +763,19 @@ export function EspaceMetres() {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <button
-            onClick={() => champFichiers.current?.click()}
-            disabled={!!envoi}
-            className="flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-50 pointer-coarse:min-h-11"
-            title="Ajouter des plans à ce dossier"
-          >
-            {envoi ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-            {envoi ?? 'Ajouter'}
-          </button>
-          {!envoi && (
-            <button
-              onClick={() => setScanner(true)}
-              className="flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors hover:bg-muted pointer-coarse:min-h-11"
-              title="Scanner un plan papier"
-            >
-              <ScanLine className="h-3.5 w-3.5" />Scanner
-            </button>
+          {envoi ? (
+            <span className="flex shrink-0 items-center gap-1 px-2 py-1.5 text-xs font-medium text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />{envoi}
+            </span>
+          ) : (
+            <MenuMetres
+              titre="Ajouter des plans à ce dossier"
+              declencheur={<><Plus className="h-3.5 w-3.5" /><span className="text-xs">Ajouter</span></>}
+              actions={[
+                { libelle: 'Depuis un fichier', detail: 'PDF ou image, plusieurs à la fois', icone: <Plus className="h-4 w-4" />, onClick: () => champFichiers.current?.click() },
+                { libelle: 'Scanner un plan papier', detail: 'Avec l’appareil photo', icone: <ScanLine className="h-4 w-4" />, onClick: () => setScanner(true) },
+              ]}
+            />
           )}
         </div>
         <input ref={champFichiers} type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => void ajouterPlans(e.target.files)} />
@@ -834,6 +847,7 @@ export function EspaceMetres() {
                 <TableauMetres
                   projectId={projectId}
                   panneau={panneau}
+                  nomenclature={nomenclature}
                   lignes={lignesTableau}
                   regroupement={regroupement}
                   onRegroupement={(r) => majParams({ groupe: r === 'classification' ? null : r })}
@@ -907,9 +921,11 @@ export function EspaceMetres() {
             {/* À droite : les quantités du jeu, et ce qui attend d'être validé sur la feuille. */}
             <aside className="flex w-80 shrink-0 flex-col border-l bg-muted/30 xl:w-[23rem]" data-visite="metres-quantites">
               <div className="flex shrink-0 gap-1 border-b p-2">
-                <Onglet actif={onglet === 'quantites'} onClick={() => setOnglet('quantites')}>Quantités</Onglet>
-                <Onglet actif={onglet === 'feuille'} onClick={() => setOnglet('feuille')} visite="metres-cette-feuille">
-                  Cette feuille{aValiderFeuille > 0 && <span className="ml-1 rounded-full bg-teal-100 px-1.5 text-[10px] text-teal-800">{aValiderFeuille}</span>}
+                <Onglet actif={onglet === 'quantites'} onClick={() => setOnglet('quantites')} titre="Les quantités de tout le bâtiment, rangées comme une feuille de métré">Bâtiment</Onglet>
+                <Onglet actif={onglet === 'cfc'} onClick={() => setOnglet('cfc')} titre="Les mêmes quantités, rangées par code CFC comme un devis">Par CFC</Onglet>
+                <Onglet actif={onglet === 'sia'} onClick={() => setOnglet('sia')} visite="metres-onglet-sia" titre="Surfaces de référence SIA 416, pour les ratios">SIA 416</Onglet>
+                <Onglet actif={onglet === 'feuille'} onClick={() => setOnglet('feuille')} visite="metres-cette-feuille" titre={`La feuille affichée : ${nomDeLaPage}`}>
+                  <span className="truncate">{nomDeLaPage}</span>{aValiderFeuille > 0 && <span className="ml-1 shrink-0 rounded-full bg-teal-100 px-1.5 text-[10px] text-teal-800">{aValiderFeuille}</span>}
                 </Onglet>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-3 pb-[calc(var(--safe-bottom)+0.75rem)]">
@@ -927,6 +943,8 @@ export function EspaceMetres() {
                     actions={actions}
                   />
                 )}
+                {onglet === 'cfc' && <PanneauCfc panneau={panneau} sia={sia} />}
+                {onglet === 'sia' && <PanneauSia416 sia={sia} onAffecter={actions.onAffecter} />}
               </div>
             </aside>
           </>
@@ -980,11 +998,9 @@ function PanneauVivant({ panneau, jeu, hauteurDuDossier, diffuseur, selection, m
     () => (brouillon ? panneauDesQuantites(jeu, { hauteurDuDossier, brouillon }) : panneau),
     [brouillon, jeu, hauteurDuDossier, panneau],
   )
-  const sia = useMemo(() => surfacesSia416(entreesSia416(panneau)), [panneau])
   return (
     <PanneauQuantites
       panneau={vivant}
-      sia={sia}
       selection={selection}
       masquees={masquees}
       classementActif={classementActif}
@@ -1000,11 +1016,13 @@ function CompteurDePages({ plan, moteur }: { plan: ApiPlan; moteur: MoteurMetres
   return null
 }
 
-function Onglet({ actif, onClick, visite, children }: {
+function Onglet({ actif, onClick, visite, titre, children }: {
   actif: boolean
   onClick: () => void
   /** Repère désigné par la visite guidée. */
   visite?: string
+  /** Ce que montre l'onglet, au survol. */
+  titre?: string
   children: React.ReactNode
 }) {
   return (
@@ -1012,6 +1030,7 @@ function Onglet({ actif, onClick, visite, children }: {
       onClick={onClick}
       aria-pressed={actif}
       data-visite={visite}
+      title={titre}
       className={cn('flex flex-1 items-center justify-center rounded-lg px-2 py-1.5 text-xs font-medium transition-colors pointer-coarse:min-h-11',
         actif ? 'bg-background text-foreground shadow-sm ring-1 ring-black/5' : 'text-muted-foreground hover:text-foreground')}
     >
@@ -1028,7 +1047,7 @@ function BarreDuHaut({
   adresse: string
   projectId: string
   etat: EtatFile
-  compteurs: { total: number; pretes: number; restantes: number; erreurs: number; aAnalyser: number }
+  compteurs: { total: number; pretes: number; restantes: number; erreurs: number; aAnalyser: number; ecartees: string[] }
   nombresConnus: boolean
   telephone: boolean
   tiroir: boolean
@@ -1109,8 +1128,10 @@ function BarreDuHaut({
           <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
             {etat.lot ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <MarqueDiagly className="h-3.5 w-3.5" />}
             {etat.lot
-              ? `${etat.lot.etape === 'preparation' ? 'Préparation' : 'Analyse'} de ${etat.lot.pages.length} page${etat.lot.pages.length > 1 ? 's' : ''} · ${duree}`
-              : compteurs.total ? `${compteurs.pretes}/${compteurs.total} feuilles analysées` : 'Aucune feuille'}
+              ? etat.lot.etape === 'lecture'
+                ? `Lecture du bâtiment, ${etat.lot.pages.length} feuilles · ${duree}`
+                : `${etat.lot.etape === 'preparation' ? 'Préparation' : 'Analyse'} de ${etat.lot.pages.length} page${etat.lot.pages.length > 1 ? 's' : ''} · ${duree}`
+              : compteurs.total ? `${compteurs.pretes}/${compteurs.total - compteurs.ecartees.length} feuilles analysées` : 'Aucune feuille'}
           </p>
           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
             <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${Math.round(part * 100)}%` }} />
@@ -1122,7 +1143,11 @@ function BarreDuHaut({
                 ? `${compteurs.restantes} page${compteurs.restantes > 1 ? 's' : ''} restent à analyser`
                 : compteurs.erreurs
                   ? <span className="text-red-700">{compteurs.erreurs} feuille{compteurs.erreurs > 1 ? 's' : ''} en erreur</span>
-                  : compteurs.aAnalyser ? `${compteurs.aAnalyser} feuille${compteurs.aAnalyser > 1 ? 's' : ''} non analysée${compteurs.aAnalyser > 1 ? 's' : ''}` : ' '}
+                  : compteurs.aAnalyser
+                    ? `${compteurs.aAnalyser} feuille${compteurs.aAnalyser > 1 ? 's' : ''} non analysée${compteurs.aAnalyser > 1 ? 's' : ''}`
+                    : compteurs.ecartees.length
+                      ? <span className="text-amber-800" title={compteurs.ecartees.join(', ')}>{compteurs.ecartees.length} hors métré : {compteurs.ecartees.join(', ')}</span>
+                      : ' '}
           </p>
         </div>
 
@@ -1139,22 +1164,19 @@ function BarreDuHaut({
               <ListChecks className="h-4 w-4" />Revoir ({aValider})
             </button>
           )}
+          {/* Tout ce qui sort du métré, en un seul menu : la présentation, le classeur, le report au dossier. */}
           {!telephone && (
-            // Le classeur Excel et le PDF de la présentation se téléchargent
-            // depuis les Rapports, avec les autres documents du dossier.
-            <Link to={`/app/projects/${projectId}/rapports`} className={bouton} title="Télécharger le métré en Excel ou en présentation PDF, depuis les Rapports du dossier" data-visite="metres-rapports">
-              <FileSpreadsheet className="h-4 w-4" /><span className="hidden xl:inline">Rapports</span>
-            </Link>
-          )}
-          {!telephone && (
-            <button onClick={onPresentation} disabled={rienAExporter} className={bouton} title="Présentation 16:9 : plans de repérage et tableaux par niveau, à projeter ou en PDF" data-visite="metres-presentation">
-              <Presentation className="h-4 w-4" /><span className="hidden xl:inline">Présentation</span>
-            </button>
-          )}
-          {!telephone && (
-            <button onClick={onReporter} disabled={rienAExporter} className={bouton} title="Reporter au dossier : éléments comptés et quantités des ouvrages rattachés" data-visite="metres-reporter">
-              <SendHorizontal className="h-4 w-4" /><span className="hidden xl:inline">Reporter au dossier</span>
-            </button>
+            <div data-visite="metres-exporter">
+              <MenuMetres
+                titre="Exporter le métré"
+                declencheur={<><Download className="h-4 w-4" />Exporter</>}
+                actions={[
+                  { libelle: 'Présentation des métrés', detail: 'Plans de repérage et tableaux, à projeter ou en PDF', icone: <Presentation className="h-4 w-4" />, onClick: onPresentation, desactive: rienAExporter },
+                  { libelle: 'Classeur Excel', detail: 'Dans les Rapports du dossier, avec ses autres documents', icone: <FileSpreadsheet className="h-4 w-4" />, onClick: () => navigate(`/app/projects/${projectId}/rapports`) },
+                  { libelle: 'Reporter au dossier', detail: 'Éléments comptés et quantités des ouvrages rattachés', icone: <SendHorizontal className="h-4 w-4" />, onClick: onReporter, desactive: rienAExporter },
+                ]}
+              />
+            </div>
           )}
           {compteurs.restantes > 0 || etat.lot ? (
             <button onClick={onArreter} className={bouton}>
@@ -1172,16 +1194,18 @@ function BarreDuHaut({
               <span className={cn(!telephone && compteurs.aAnalyser === 0 && 'hidden xl:inline')}>Analyser tout</span>{compteurs.aAnalyser ? ` (${compteurs.aAnalyser})` : ''}
             </button>
           )}
-          {/* La visite guidée se relance d'ici ; le téléphone n'en a pas. */}
+          {/* Le reste, rangé : la visite guidée (le téléphone n'en a pas) et le dossier du bâtiment. */}
           {!telephone && (
-            <button onClick={() => demarrerVisite('metres')} className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:p-3" title="Visite guidée des Métrés">
-              <Compass className="h-4 w-4" />
-            </button>
-          )}
-          {!telephone && (
-            <Link to={`/app/projects/${projectId}`} className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:p-3" title="Ouvrir le dossier" data-visite="metres-dossier">
-              <FolderOpen className="h-4 w-4" />
-            </Link>
+            <div data-visite="metres-plus">
+              <MenuMetres
+                titre="Plus"
+                declencheur={<MoreHorizontal className="h-4 w-4" />}
+                actions={[
+                  { libelle: 'Ouvrir le dossier', icone: <FolderOpen className="h-4 w-4" />, onClick: () => navigate(`/app/projects/${projectId}`) },
+                  { libelle: 'Visite guidée des Métrés', icone: <Compass className="h-4 w-4" />, onClick: () => demarrerVisite('metres') },
+                ]}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -1228,7 +1252,17 @@ function EcranTelephone({
         {chargement
           ? <p className="flex items-center gap-2 p-3 text-xs text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Chargement…</p>
           : onglet === 'quantites'
-            ? <PanneauQuantites panneau={panneau} sia={sia} selection={null} masquees={new Set()} classementActif={null} lectureSeule />
+            ? (
+              <div className="space-y-5">
+                <PanneauQuantites panneau={panneau} selection={null} masquees={new Set()} classementActif={null} lectureSeule />
+                {sia.etages.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="px-1 text-xs font-semibold text-muted-foreground">Surfaces SIA 416</h3>
+                    <PanneauSia416 sia={sia} lectureSeule />
+                  </div>
+                )}
+              </div>
+            )
             : onglet === 'tableau'
               ? <CartesTableau panneau={panneau} lignes={lignes} regroupement={regroupement} onRegroupement={onRegroupement} etat={etatTableau} onEtat={onEtatTableau} />
               : <NavigateurFeuilles groupes={groupes} selection={null} lectureSeule />}

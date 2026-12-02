@@ -391,6 +391,8 @@ function paquets(lignes: LigneTableau[], mode: Regroupement): Paquet[] {
  * groupes repliés.
  */
 export interface EtatTableau {
+  /** La nomenclature du métré (les quantités par façade et par niveau), ou la liste des formes. */
+  mode: 'nomenclature' | 'formes'
   recherche: string
   statut: FiltresTableau['statut']
   classification: CleClassification | null
@@ -402,6 +404,7 @@ export interface EtatTableau {
 }
 
 export const ETAT_TABLEAU_INITIAL: EtatTableau = {
+  mode: 'nomenclature',
   recherche: '', statut: 'tous', classification: null, tri: TRI_NATUREL, selection: new Set(), replies: new Set(),
 }
 

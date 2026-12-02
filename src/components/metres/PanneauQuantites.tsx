@@ -12,9 +12,11 @@
  * Les totaux suivent le plan en direct, la forme en cours de tracé comprise.
  * Une proposition de l'IA est listée, marquée « à valider », et ne compte pas.
  *
- * La section SIA 416 suit les pièces : SP, SN et SC par étage, puis la SN
- * rangée en SUP, SUS, SD et SI d'après le nom de chaque local, que l'on
- * corrige pièce par pièce.
+ * Les classifications se rangent comme sur la feuille de métré des pros :
+ * l'extérieur (façades, ouvertures, garde-corps, toiture), puis l'intérieur
+ * niveau par niveau. Les surfaces SIA 416 et le rangement par code CFC ont
+ * chacun leur onglet (PanneauSia416, PanneauCfc) : ce sont des lectures du
+ * métré, pas des quantités de plus, et les mêler aux ouvrages brouillait tout.
  *
  * Sur téléphone, le panneau se lit sans s'éditer.
  */
@@ -24,9 +26,10 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
-  CLASSIFICATIONS, filtrerEtTrier, quantiteLisible, trouverInstance, type ClassificationQ, type CleClassification, type EtageQ,
-  type InstanceQ, type PanneauQuantites as Panneau, type QuantiteDerivee, type TriQuantites,
+  CLASSIFICATIONS, TITRES_GROUPES, filtrerEtTrier, quantiteLisible, trouverInstance, type ClassificationQ, type CleClassification, type EtageQ,
+  type GroupeClassification, type InstanceQ, type PanneauQuantites as Panneau, type QuantiteDerivee, type TriQuantites,
 } from '@/lib/plans/quantites'
+import { metreParCfc } from '@/lib/plans/par-cfc'
 import {
   CATEGORIES_SIA416, MENTION_SIA416, NOMS_SIA416, type CategorieSia416, type EtageSia416, type Sia416,
 } from '@/lib/plans/sia416'
@@ -46,10 +49,9 @@ export interface ActionsPanneau {
 }
 
 export function PanneauQuantites({
-  panneau, sia, selection, masquees, classementActif, lectureSeule, ...actions
+  panneau, selection, masquees, classementActif, lectureSeule, ...actions
 }: {
   panneau: Panneau
-  sia: Sia416
   /** La forme sélectionnée sur le plan. */
   selection: string | null
   masquees: ReadonlySet<CleClassification>
@@ -147,25 +149,30 @@ export function PanneauQuantites({
       ) : visibles.length === 0 ? (
         <p className="rounded-xl border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">Rien ne correspond à « {recherche} ».</p>
       ) : (
-        visibles.map((c) => (
-          <div key={c.cle} className="space-y-3">
-            <SectionClassification
-              c={c}
-              ouverte={ouverte(c.cle)}
-              ouvertes={ouvertes}
-              recherche={!!recherche.trim()}
-              onBasculer={basculer}
-              masquee={masquees.has(c.cle)}
-              active={classementActif === c.cle}
-              selection={selection}
-              lectureSeule={lectureSeule}
-              actions={actions}
-            />
-            {c.cle === 'pieces' && !recherche.trim() && sia.etages.length > 0 && (
-              <SectionSia416 sia={sia} ouverte={ouverte('sia416')} onBasculer={() => basculer('sia416')} lectureSeule={lectureSeule} onAffecter={actions.onAffecter} />
-            )}
-          </div>
-        ))
+        GROUPES.map((g) => {
+          const siennes = visibles.filter((c) => c.groupe === g)
+          if (!siennes.length) return null
+          return (
+            <div key={g} className="space-y-2">
+              <h3 className="px-1 text-xs font-semibold text-muted-foreground">{TITRES_GROUPES[g]}</h3>
+              {siennes.map((c) => (
+                <SectionClassification
+                  key={c.cle}
+                  c={c}
+                  ouverte={ouverte(c.cle)}
+                  ouvertes={ouvertes}
+                  recherche={!!recherche.trim()}
+                  onBasculer={basculer}
+                  masquee={masquees.has(c.cle)}
+                  active={classementActif === c.cle}
+                  selection={selection}
+                  lectureSeule={lectureSeule}
+                  actions={actions}
+                />
+              ))}
+            </div>
+          )
+        })
       )}
 
       {/* Les classifications encore vides : on peut déjà dessiner dedans. */}
@@ -179,6 +186,8 @@ export function PanneauQuantites({
     </div>
   )
 }
+
+const GROUPES: GroupeClassification[] = ['exterieur', 'interieur', 'autres']
 
 function ClassificationsVides({ presentes, classementActif, onDessinerDans }: {
   presentes: Set<CleClassification>
@@ -270,6 +279,15 @@ function SectionClassification({
               {derivees(c.derivees).map((d) => <span key={d.cle} className="tabular-nums">{d.libelle} {quantiteLisible(d.valeur, d.unite)}</span>)}
               {c.aValider > 0 && <span className="font-medium text-teal-700">{c.aValider} à valider</span>}
             </span>
+            {c.parCorps && (
+              <span className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground">
+                {c.parCorps.map((x) => x.derivees[0] && (
+                  <span key={x.corps ?? ''} className="tabular-nums">
+                    <span className="font-medium text-foreground/80">{x.corps ?? 'Bâtiment'}</span> {quantiteLisible(x.derivees[0].valeur, x.derivees[0].unite)}
+                  </span>
+                ))}
+              </span>
+            )}
           </span>
         </button>
         {!lectureSeule && actions.onMasquer && <BoutonOeil masquee={masquee} onMasquer={(isoler) => actions.onMasquer!(c.cle, isoler)} />}
@@ -415,9 +433,65 @@ function LigneInstance({ i, choisie, onChoisir }: { i: InstanceQ; choisie: boole
   )
 }
 
+// ---------------------------------------------------------------- par code CFC
+
+/**
+ * Le métré rangé par code CFC, comme le devis des pros : chaque poste avec sa
+ * quantité, et la source de son chiffre dans le métré (lib/plans/par-cfc.ts).
+ */
+export function PanneauCfc({ panneau, sia }: { panneau: Panneau; sia: Sia416 | null }) {
+  const groupes = useMemo(() => metreParCfc(panneau, sia), [panneau, sia])
+  if (!groupes.length) {
+    return <p className="rounded-xl border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">Rien à ranger par CFC pour l’instant : validez d’abord des zones.</p>
+  }
+  return (
+    <div className="space-y-3">
+      <p className="px-1 text-xs text-muted-foreground">Les quantités du métré, rangées sous les codes CFC du devis. Chaque ligne dit d’où vient son chiffre.</p>
+      {groupes.map((g) => (
+        <section key={g.code} className="overflow-hidden rounded-xl border bg-background">
+          <h3 className="border-b bg-muted/40 px-3 py-1.5 text-[12.5px] font-semibold">{g.code} {g.titre}</h3>
+          <ul>
+            {g.lignes.map((l, i) => (
+              <li key={`${l.code}-${i}`} className="border-b px-3 py-1.5 last:border-b-0">
+                <div className="flex items-baseline gap-2">
+                  <span className="w-11 shrink-0 text-[11px] tabular-nums text-muted-foreground">{l.code}</span>
+                  <span className="min-w-0 flex-1 text-[12.5px]">{l.libelle}</span>
+                  <span className="shrink-0 text-[12.5px] font-medium tabular-nums">{quantiteLisible(l.quantite, l.unite)}</span>
+                </div>
+                <p className="pl-[3.25rem] text-[11px] leading-snug text-muted-foreground">{l.source}{l.detail ? ` : ${l.detail}` : ''}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------- SIA 416
 
-function SectionSia416({ sia, ouverte, onBasculer, lectureSeule, onAffecter }: {
+/**
+ * Les surfaces SIA 416, dans leur onglet : des surfaces de référence (pour les
+ * ratios en CHF/m²), calculées depuis l'emprise et les pièces validées.
+ */
+export function PanneauSia416({ sia, lectureSeule, onAffecter }: {
+  sia: Sia416
+  lectureSeule?: boolean
+  onAffecter?: (planId: string, id: string, categorie: CategorieSia416 | null) => void
+}) {
+  if (!sia.etages.length) {
+    return <p className="rounded-xl border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">Pas encore de surfaces : il faut une emprise et des pièces validées sur les plans d’étage.</p>
+  }
+  return (
+    <div className="space-y-3">
+      <p className="px-1 text-xs text-muted-foreground">Surfaces de référence selon SIA 416, pour les ratios (CHF/m²). Les quantités des ouvrages sont dans l’onglet Bâtiment.</p>
+      <SectionSia416 sia={sia} ouverte fixe onBasculer={() => undefined} lectureSeule={lectureSeule} onAffecter={onAffecter} />
+    </div>
+  )
+}
+
+function SectionSia416({ sia, ouverte, fixe, onBasculer, lectureSeule, onAffecter }: {
+  fixe?: boolean
   sia: Sia416
   ouverte: boolean
   onBasculer: () => void
@@ -427,9 +501,8 @@ function SectionSia416({ sia, ouverte, onBasculer, lectureSeule, onAffecter }: {
   const t = sia.total
   return (
     <section className="overflow-hidden rounded-xl border bg-background" data-visite="metres-sia416">
-      <button onClick={onBasculer} className="flex w-full items-center gap-2 px-2.5 py-2 text-left hover:bg-muted/60 pointer-coarse:min-h-11" aria-expanded={ouverte}>
-        {ouverte ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
-        <span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-sm bg-slate-700 text-[7px] font-bold text-white" aria-hidden>S</span>
+      <button onClick={onBasculer} disabled={fixe} className={cn('flex w-full items-center gap-2 px-2.5 py-2 text-left pointer-coarse:min-h-11', !fixe && 'hover:bg-muted/60')} aria-expanded={ouverte}>
+        {!fixe && (ouverte ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />)}
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
             <span className="truncate text-[13px] font-semibold">Surfaces SIA 416</span>
@@ -455,6 +528,7 @@ function SectionSia416({ sia, ouverte, onBasculer, lectureSeule, onAffecter }: {
               { nom: 'SC', valeurs: sia.etages.map((e) => e.sc), total: t.sc },
               ...CATEGORIES_SIA416.map((c) => ({ nom: c, titre: NOMS_SIA416[c], valeurs: sia.etages.map((e) => e.categories[c]), total: t.categories[c] })),
               ...(t.nonAffectee > 0 ? [{ nom: 'Non aff.', titre: 'Pièces sans affectation', valeurs: sia.etages.map((e) => e.nonAffectee), total: t.nonAffectee }] : []),
+              ...(t.horsEmprise > 0 ? [{ nom: 'Hors empr.', titre: 'Pièces hors de l’emprise : ni dans la SN, ni dans la SP', valeurs: sia.etages.map((e) => e.horsEmprise), total: t.horsEmprise }] : []),
             ]}
             etages={sia.etages}
           />

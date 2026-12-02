@@ -20,7 +20,8 @@
 import { z } from "zod";
 
 export const TYPES_VUE = ["plan_etage", "elevation", "coupe", "toiture", "situation", "autre"] as const;
-export const STATUTS_ANALYSE = ["en_file", "en_cours", "prete", "erreur"] as const;
+/** `ecartee` : une feuille sans rien à métrer (plan de situation, page de garde), mise de côté avec sa raison. */
+export const STATUTS_ANALYSE = ["en_file", "en_cours", "prete", "erreur", "ecartee"] as const;
 /** Les champs qu'un utilisateur peut corriger : une nouvelle analyse ne les écrase pas. */
 export const CHAMPS_CORRIGEABLES = ["numero", "titre", "type", "niveau", "etagesIdentiques"] as const;
 
@@ -91,6 +92,12 @@ export const feuillesSchema = z.object({
   ).default({}),
   /** Les derniers lots analysés : leurs totaux par catégorie, étages identiques compris. */
   lots: z.array(lotSchema).max(20).optional(),
+  /**
+   * La lecture d'ensemble du dossier (lib/batiment-plans.ts) : le bâtiment
+   * compris en trois dimensions, remis à chaque lot. Sa forme appartient au
+   * navigateur, qui la range ; le serveur la revalide avant de s'en servir.
+   */
+  batiment: objetBorne(80_000).nullable().optional(),
 }).refine((f) => JSON.stringify(f).length <= TAILLE_MAX, { message: "Description des feuilles trop volumineuse." });
 
 export type Feuilles = z.infer<typeof feuillesSchema>;
