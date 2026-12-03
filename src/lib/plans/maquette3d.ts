@@ -19,6 +19,9 @@
  * Les niveaux se calent sur le corps principal du bâtiment, la plus grande
  * emprise de chaque feuille : une annexe (un garage, un dépôt accolé au rez)
  * ne tire pas son niveau de côté, elle reste à sa place à côté du bâtiment.
+ * Quand la lecture d'ensemble donne son altitude (un dépôt au niveau de la
+ * cour, 86 cm sous le rez) ou celle de son toit, l'annexe se monte à part,
+ * à sa hauteur à elle.
  * Des feuilles dessinées au même endroit de leur page (un même jeu, une même
  * échelle) gardent cette place : un sous-sol plus grand que les étages
  * déborde du côté où il déborde. Sinon, chaque corps principal est centré
@@ -36,7 +39,7 @@ import { dimensionsDesCotes, nomDuRepere } from './analyse-ia'
 import { COMBLES, lireEtages, nomDuNiveau } from './etages'
 import { enAttente, estPdf, feuilleDe, multiplicateur } from './feuilles'
 import { rangDuNiveau } from './presentation'
-import { classificationDe, HAUTEUR_PAR_DEFAUT, nomDEtage, type PlanPourQuantites } from './quantites'
+import { classificationDe, HAUTEUR_PAR_DEFAUT, nomDEtage, nomDeLAnnexe, type PlanPourQuantites } from './quantites'
 import { affectationParDefaut, type CategorieSia416 } from './sia416'
 
 /** Épaisseur de la dalle, posée au pied de chaque niveau ; les murs partent de son dessus. */
@@ -103,8 +106,8 @@ function cotesDansLeTexte(texte: string | null | undefined): { largeur: number; 
   return m ? dimensionsDesCotes(m[0]) : null
 }
 
-/** Ce que la lecture d'ensemble dit des niveaux et de leurs baies. */
-export type LectureMaquette = Pick<BatimentCompris, 'niveaux' | 'ouvertures'>
+/** Ce que la lecture d'ensemble dit des niveaux et de leurs baies, et de ses corps (les annexes). */
+export type LectureMaquette = Pick<BatimentCompris, 'niveaux' | 'ouvertures'> & Partial<Pick<BatimentCompris, 'corps'>>
 
 /** L'orientation écrite dans un texte : « nord-est », « sud-ouest », « nord »… ; null sans orientation. */
 function orientationDe(texte: string): string | null {
@@ -153,6 +156,77 @@ function hauteurLue(lecture: LectureMaquette | null, rang: number | null): numbe
   const n = lecture.niveaux.find((x) => x.hauteur != null && x.hauteur >= 2 && x.hauteur <= 6 && rangDuNiveau(x.nom) === rang)
   return n?.hauteur ?? null
 }
+
+/** L'altitude du sol fini d'un niveau, selon la lecture d'ensemble ; le rez à 0 faute de mieux. */
+function altitudeLue(lecture: LectureMaquette | null, rang: number | null): number | null {
+  if (rang == null) return null
+  const n = lecture?.niveaux.find((x) => x.altitude != null && rangDuNiveau(x.nom) === rang)
+  return n?.altitude ?? (rang === 0 ? 0 : null)
+}
+
+/** Une altitude signée écrite dans un texte : « (-0.86) », « +2,56 ». */
+const ALTITUDE = /([+\-\u2212])\s?(\d+(?:[.,]\d+)?)/g
+const MOTS_DU_HAUT = /\b(toit|toiture|acrotere|couverture|sommet|faite)\b/g
+const MOTS_DU_SOL = /\b(sol|niveau|cour|plancher|terrain|rez)\b/g
+
+/**
+ * Le sol et le haut d'un corps du bâtiment, en altitudes (le rez à 0) : ceux
+ * que la lecture d'ensemble donne, sinon ceux que sa description écrit, une
+ * altitude signée prenant le sens du mot qui la précède au plus près
+ * (« à toit plat (+2.56) » : le haut ; « au niveau de la cour (-0.86) » : le sol).
+ */
+export function altitudesDuCorps(corps: { description: string | null; altitude?: number | null; sommet?: number | null }): { sol: number | null; haut: number | null } {
+  let sol = corps.altitude ?? null
+  let haut = corps.sommet ?? null
+  const t = sansAccents(corps.description ?? '')
+  for (const m of t.matchAll(ALTITUDE)) {
+    const avant = t.slice(Math.max(0, m.index! - 40), m.index!)
+    const dernier = (motif: RegExp) => Math.max(-1, ...[...avant.matchAll(motif)].map((x) => x.index!))
+    const h = dernier(MOTS_DU_HAUT), s = dernier(MOTS_DU_SOL)
+    if (h < 0 && s < 0) continue
+    const v = Number(m[2].replace(',', '.')) * (m[1] === '+' ? 1 : -1)
+    if (h > s) haut ??= v
+    else sol ??= v
+  }
+  return { sol, haut }
+}
+
+/**
+ * La place d'une annexe dans la hauteur de son niveau : le décalage de son
+ * sol sur celui du niveau, et sa hauteur jusqu'au haut de son toit. null
+ * quand la lecture n'en dit rien ou que le niveau n'a pas d'altitude connue.
+ */
+function placeDeLAnnexe(
+  corps: { description: string | null; altitude?: number | null; sommet?: number | null } | undefined,
+  altitudeDuNiveau: number | null,
+  murDuNiveau: number,
+): { dz: number; hauteur: number } | null {
+  if (!corps || altitudeDuNiveau == null) return null
+  const { sol, haut } = altitudesDuCorps(corps)
+  if (sol == null && haut == null) return null
+  const dz = au((sol ?? altitudeDuNiveau) - altitudeDuNiveau)
+  const h = haut != null ? au(haut - (sol ?? altitudeDuNiveau)) : murDuNiveau
+  // Une lecture incohérente (une annexe à 10 m sous son niveau, un toit sous le sol) ne déplace rien.
+  if (Math.abs(dz) > 6 || h < 1.8 || h > 12) return null
+  return { dz, hauteur: h }
+}
+
+/** Un point est-il dans une forme (trous exclus) ? */
+function dansLaForme(p: Pt, forme: MultiPolygon): boolean {
+  const dansLAnneau = (r: Pt[]) => {
+    let dedans = false
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, yi] = r[i], [xj, yj] = r[j]
+      if ((yi > p[1]) !== (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) dedans = !dedans
+    }
+    return dedans
+  }
+  return forme.some((poly) => dansLAnneau(poly[0] as Pt[]) && !poly.slice(1).some((t) => dansLAnneau(t as Pt[])))
+}
+
+/** La distance d'un point au bord d'une forme. */
+const distanceALaForme = (p: Pt, forme: MultiPolygon) =>
+  Math.min(Infinity, ...forme.flat().flatMap((r) => (r as Pt[]).map((a, i) => distanceAuSegment(p, a, r[(i + 1) % r.length] as Pt))))
 
 /**
  * Où une baie se place dans la hauteur du niveau : une porte ou une
@@ -203,6 +277,23 @@ export interface Bande3D {
   forme: MultiPolygon
 }
 
+/**
+ * Une annexe montée à part, à sa propre hauteur : un dépôt au niveau de la
+ * cour, plus bas que le rez qu'il jouxte. Ses murs, ses pièces et ses baies
+ * comptent depuis son sol fini à elle.
+ */
+export interface Annexe3D {
+  nom: string
+  /** Le décalage de son sol sur celui du niveau, en mètres : -0,86 pour un dépôt 86 cm plus bas. */
+  dz: number
+  /** De son sol fini au haut de ses murs. */
+  hauteur: number
+  dalle: MultiPolygon
+  murs: Bande3D[]
+  pieces: Piece3D[]
+  ouvertures: Ouverture3D[]
+}
+
 /** Ce qu'une feuille donne à monter : la même pour chaque étage qu'elle représente. */
 export interface Feuille3D {
   /** `planId#page` */
@@ -213,6 +304,8 @@ export interface Feuille3D {
   murs: Bande3D[]
   pieces: Piece3D[]
   ouvertures: Ouverture3D[]
+  /** Les annexes de la feuille montées à part ; absentes, elles font partie du niveau. */
+  annexes?: Annexe3D[]
 }
 
 export interface Niveau3D {
@@ -300,13 +393,30 @@ const deplacer = (m: MultiPolygon, dx: number, dy: number): MultiPolygon =>
 /** Une feuille montée, déplacée tout entière : dalle, murs, pièces et ouvertures. */
 function deplacerFeuille(f: Feuille3D, dx: number, dy: number): Feuille3D {
   const ici = ([x, y]: Pt): Pt => [x + dx, y + dy]
-  return {
-    ...f,
-    dalle: deplacer(f.dalle, dx, dy),
-    murs: f.murs.map((b) => ({ ...b, forme: deplacer(b.forme, dx, dy) })),
-    pieces: f.pieces.map((p) => ({ ...p, contour: p.contour.map(ici), trous: p.trous.map((t) => t.map(ici)) })),
-    ouvertures: f.ouvertures.map((o) => ({ ...o, centre: ici(o.centre) })),
+  const corps = <C extends Pick<Feuille3D, 'dalle' | 'murs' | 'pieces' | 'ouvertures'>>(c: C): C => ({
+    ...c,
+    dalle: deplacer(c.dalle, dx, dy),
+    murs: c.murs.map((b) => ({ ...b, forme: deplacer(b.forme, dx, dy) })),
+    pieces: c.pieces.map((p) => ({ ...p, contour: p.contour.map(ici), trous: p.trous.map((t) => t.map(ici)) })),
+    ouvertures: c.ouvertures.map((o) => ({ ...o, centre: ici(o.centre) })),
+  })
+  const g = corps(f)
+  return f.annexes ? { ...g, annexes: f.annexes.map(corps) } : g
+}
+
+/** Les murs en bandes, d'une hauteur de baie à la suivante : chaque bande retire les baies qui la traversent. */
+function bandesDeMurs(murs: MultiPolygon, ouvertures: Ouverture3D[], sol: number): Bande3D[] {
+  const percement = (o: Ouverture3D) => rectangle(o.centre, o.angle, o.largeur, PERCEMENT * 2)
+  const coupes = [...new Set([0, sol, ...ouvertures.flatMap((o) => [o.bas, o.haut])])]
+    .filter((z) => z >= 0 && z <= sol)
+    .sort((p, q) => p - q)
+  const bandes: Bande3D[] = []
+  for (let k = 0; k + 1 < coupes.length; k++) {
+    const bas = coupes[k], haut = coupes[k + 1]
+    const traversent = ouvertures.filter((o) => o.bas <= bas + 1e-6 && o.haut >= haut - 1e-6).map(percement)
+    bandes.push({ bas, haut, forme: traversent.length ? polygonClipping.difference(murs, ...traversent) : murs })
   }
+  return bandes
 }
 
 /** Le milieu de l'encombrement d'une forme. */
@@ -389,9 +499,42 @@ function lireFeuille(
     const hauteur = x.hauteurEtage != null && x.hauteurEtage > 0 ? x.hauteurEtage : hauteurLue(lecture, rang) ?? hauteurDefaut
     const sol = au(Math.max(LINTEAU + SOUS_PLAFOND, hauteur - DALLE))
 
+    // Le corps principal : la plus grande emprise tracée, sans les annexes ; sans emprise, tout le niveau.
+    const anneaux = emprises.map((a) => ({ a, r: anneau(a.points) }))
+    const principale = anneaux.reduce<(typeof anneaux)[number] | null>((g, e) => (!g || aire(e.r) > aire(g.r) ? e : g), null)
+    const principal: MultiPolygon = principale ? [[principale.r]] : emprise
+
+    // Les annexes dont la lecture d'ensemble dit l'altitude se montent à part :
+    // ce qui de leur emprise déborde du corps principal, à leur propre hauteur.
+    const corpsLus = (lecture?.corps ?? []).slice(1)
+    const altitudeDuNiveau = altitudeLue(lecture, rang)
+    const separees = anneaux.filter((e) => e !== principale).flatMap((e) => {
+      const nomAnnexe = nomDeLAnnexe((e.a.proposition?.libelle ?? e.a.text ?? '').trim(), corpsLus.map((c) => c.nom.trim()))
+      const place = placeDeLAnnexe(corpsLus.find((c) => c.nom.trim() === nomAnnexe), altitudeDuNiveau, sol)
+      if (!place) return []
+      const seule = polygonClipping.difference([e.r], principal)
+      return surfaceDe(seule) > 0.5 ? [{ nom: nomAnnexe, seule, ...place }] : []
+    })
+    const horsDuNiveau = separees.length ? polygonClipping.union(separees[0].seule, ...separees.slice(1).map((s) => s.seule)) : null
+    const dalleDuNiveau = horsDuNiveau ? polygonClipping.difference(emprise, horsDuNiveau) : emprise
+
+    // Chaque pièce et chaque baie à son corps : l'annexe où elle tombe (une baie de sa façade, un peu dehors, aussi), sinon le niveau.
+    const annexeDeLaPiece = polysPieces.map((p) => separees.findIndex((s) => {
+      const a = surfaceDe([p])
+      return a > 0 && surfaceDe(polygonClipping.intersection([p], s.seule)) > a / 2
+    }))
+    const annexeDuPoint = (c: Pt) => {
+      const k = separees.findIndex((s) => dansLaForme(c, s.seule))
+      if (k >= 0 || !separees.length || dansLaForme(c, dalleDuNiveau)) return k
+      const d = separees.map((s) => distanceALaForme(c, s.seule))
+      const j = d.indexOf(Math.min(...d))
+      return d[j] < PERCEMENT && d[j] < distanceALaForme(c, dalleDuNiveau) ? j : -1
+    }
+
     // Les ouvertures, dans la direction du bord le plus proche, chacune à sa hauteur.
     const bords: Pt[][] = [...emprise.flat(), ...lesPieces.flat()]
     const ouvertures: Ouverture3D[] = []
+    const ouverturesDesAnnexes: Ouverture3D[][] = separees.map(() => [])
     for (const a of validees) {
       const categorie = a.type === 'repere' ? a.repere?.categorie : undefined
       if (!categorie || !LARGEURS[categorie] || !a.points[0]) continue
@@ -403,51 +546,47 @@ function lireFeuille(
       const lues = genre === 'porte' && categorie !== 'porte_entree' ? null : cotesLues(lecture, rang, genre, libelle)
       const cotes = cotesDansLeTexte(libelle) ?? lues
       const largeur = cotes?.largeur ?? (genre === 'porte' ? LARGEURS[categorie]! : COTES_PAR_DEFAUT[genre].largeur)
-      const { bas, haut } = hauteursDeBaie(genre, cotes?.hauteur ?? COTES_PAR_DEFAUT[genre].hauteur, sol)
-      ouvertures.push({
+      const k = annexeDuPoint(centre)
+      const { bas, haut } = hauteursDeBaie(genre, cotes?.hauteur ?? COTES_PAR_DEFAUT[genre].hauteur, k >= 0 ? separees[k].hauteur : sol)
+      ;(k >= 0 ? ouverturesDesAnnexes[k] : ouvertures).push({
         id: a.id, nom: nomBaie, categorie, centre, angle: directionLaPlusProche(centre, bords), largeur,
         porte: PORTES.includes(categorie), bas, haut,
       })
     }
 
-    // Les murs en bandes, d'une hauteur de baie à la suivante : chaque bande retire les baies qui la traversent.
-    const percement = (o: Ouverture3D) => rectangle(o.centre, o.angle, o.largeur, PERCEMENT * 2)
-    const coupes = [...new Set([0, sol, ...ouvertures.flatMap((o) => [o.bas, o.haut])])]
-      .filter((z) => z >= 0 && z <= sol)
-      .sort((p, q) => p - q)
-    const bandes: Bande3D[] = []
-    for (let k = 0; k + 1 < coupes.length; k++) {
-      const bas = coupes[k], haut = coupes[k + 1]
-      const traversent = ouvertures.filter((o) => o.bas <= bas + 1e-6 && o.haut >= haut - 1e-6).map(percement)
-      bandes.push({ bas, haut, forme: traversent.length ? polygonClipping.difference(murs, ...traversent) : murs })
-    }
-
-    // Le corps principal : la plus grande emprise tracée, sans les annexes ; sans emprise, tout le niveau.
-    const principale = emprises
-      .map((a) => anneau(a.points))
-      .reduce<Pt[] | null>((g, r) => (!g || aire(r) > aire(g) ? r : g), null)
-    const principal: MultiPolygon = principale ? [[principale]] : emprise
+    const pieces3d: Piece3D[] = pieces.map((a, i) => {
+      const [contour, ...trous] = polysPieces[i]
+      const nomPiece = (a.proposition?.libelle ?? a.text ?? '').trim() || `Pièce ${i + 1}`
+      return {
+        id: a.id,
+        nom: nomPiece,
+        contour,
+        trous,
+        surface: aireDeLaForme(a) / (echelle * echelle),
+        sia: a.sia416 ?? affectationParDefaut(nomPiece),
+        itemId: a.itemId ?? null,
+      }
+    })
 
     const feuille: Feuille3D = {
       cle: `${plan.id}#${page}`,
       nom,
       hauteur,
-      dalle: emprise,
-      murs: bandes,
-      pieces: pieces.map((a, i) => {
-        const [contour, ...trous] = polysPieces[i]
-        const nomPiece = (a.proposition?.libelle ?? a.text ?? '').trim() || `Pièce ${i + 1}`
-        return {
-          id: a.id,
-          nom: nomPiece,
-          contour,
-          trous,
-          surface: aireDeLaForme(a) / (echelle * echelle),
-          sia: a.sia416 ?? affectationParDefaut(nomPiece),
-          itemId: a.itemId ?? null,
-        }
-      }),
+      dalle: dalleDuNiveau,
+      murs: bandesDeMurs(horsDuNiveau ? polygonClipping.difference(murs, horsDuNiveau) : murs, ouvertures, sol),
+      pieces: pieces3d.filter((_, i) => annexeDeLaPiece[i] < 0),
       ouvertures,
+      ...(separees.length ? {
+        annexes: separees.map((s, k) => ({
+          nom: s.nom,
+          dz: s.dz,
+          hauteur: s.hauteur,
+          dalle: s.seule,
+          murs: bandesDeMurs(polygonClipping.intersection(murs, s.seule), ouverturesDesAnnexes[k], s.hauteur),
+          pieces: pieces3d.filter((_, i) => annexeDeLaPiece[i] === k),
+          ouvertures: ouverturesDesAnnexes[k],
+        })),
+      } : {}),
     }
     return { feuille, principal, rangs, multiplicateur: multiplicateur(x) }
   } catch {
@@ -521,10 +660,14 @@ export function maquetteDuJeu(jeu: PlanPourQuantites[], options: OptionsMaquette
     niveaux.unshift({ rang: r, nom: Number.isInteger(r) ? nomDuNiveau(r) : feuille.nom, z: bas, feuille })
   }
 
-  const points = niveaux.flatMap((n) => n.feuille.dalle.flat(2))
+  const points = niveaux.flatMap((n) => [n.feuille.dalle, ...(n.feuille.annexes ?? []).map((a) => a.dalle)].flatMap((d) => d.flat(2)))
   const xs = points.map((p) => p[0]), ys = points.map((p) => p[1])
+  const annexes = niveaux.flatMap((n) => (n.feuille.annexes ?? []).map((a) => ({ bas: n.z + a.dz, haut: n.z + a.dz + DALLE + a.hauteur })))
   const boite = points.length
-    ? { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), z0: bas, z1: haut }
+    ? {
+        x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys),
+        z0: Math.min(bas, ...annexes.map((a) => a.bas)), z1: Math.max(haut, ...annexes.map((a) => a.haut)),
+      }
     : { x0: 0, y0: 0, x1: 0, y1: 0, z0: 0, z1: 0 }
   return { niveaux, ecartees, boite }
 }

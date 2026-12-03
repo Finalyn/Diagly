@@ -445,7 +445,7 @@ const sansAccents = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g
 const motsDeLAnnexe = (nom: string) => sansAccents(nom).split(/[^a-z0-9]+/).filter((m) => m.length >= 4 && m !== 'emprise' && m !== 'annexe')
 
 /** Le nom d'une annexe d'après le libellé de son emprise : un corps de la lecture d'ensemble s'il y est nommé, sinon le libellé sans « Emprise du ». */
-function nomDeLAnnexe(libelle: string, corpsLus: string[]): string {
+export function nomDeLAnnexe(libelle: string, corpsLus: string[]): string {
   const t = sansAccents(libelle)
   const lu = corpsLus.find((c) => motsDeLAnnexe(c).some((m) => t.includes(m)))
   if (lu) return lu

@@ -76,13 +76,15 @@ export function Maquette3DVue({ maquette, ouvrages, onVoir }: {
   const codes = useMemo(() => {
     const vus = new Map<string, string>()
     for (const n of maquette.niveaux) {
-      for (const piece of n.feuille.pieces) {
-        const c = cfcDe({ nature: 'piece', niveau: n, piece })
-        if (c) vus.set(c.code, c.libelle)
-      }
-      for (const ouverture of n.feuille.ouvertures) {
-        const c = cfcDe({ nature: 'ouverture', niveau: n, ouverture })
-        if (c) vus.set(c.code, c.libelle)
+      for (const corps of [n.feuille, ...(n.feuille.annexes ?? [])]) {
+        for (const piece of corps.pieces) {
+          const c = cfcDe({ nature: 'piece', niveau: n, piece })
+          if (c) vus.set(c.code, c.libelle)
+        }
+        for (const ouverture of corps.ouvertures) {
+          const c = cfcDe({ nature: 'ouverture', niveau: n, ouverture })
+          if (c) vus.set(c.code, c.libelle)
+        }
       }
     }
     return [...vus].sort((a, b) => a[0].localeCompare(b[0], 'fr', { numeric: true }))
@@ -238,14 +240,18 @@ function Infobulle({ cible: c, x, y, cfc }: { cible: Cible; x: number; y: number
     lignes.push(surface(c.piece.surface))
     lignes.push(c.piece.sia ? `${c.piece.sia} · ${NOMS_SIA416[c.piece.sia]}` : 'Catégorie SIA 416 à choisir')
   }
-  if (c.nature === 'murs') lignes.push(`Hauteur d’étage ${c.niveau.feuille.hauteur.toLocaleString('fr-CH')} m`)
+  if (c.nature === 'murs' && c.annexe) {
+    lignes.push(`Hauteur ${c.annexe.hauteur.toLocaleString('fr-CH')} m`)
+    const dz = Math.abs(c.annexe.dz).toLocaleString('fr-CH')
+    if (c.annexe.dz) lignes.push(`Sol ${dz} m plus ${c.annexe.dz < 0 ? 'bas' : 'haut'} que le ${c.niveau.nom.toLowerCase()}`)
+  } else if (c.nature === 'murs') lignes.push(`Hauteur d’étage ${c.niveau.feuille.hauteur.toLocaleString('fr-CH')} m`)
   const ouvrable = c.nature === 'piece' || c.nature === 'ouverture'
   return (
     <div
       className="pointer-events-none absolute z-10 w-max max-w-64 -translate-x-1/2 -translate-y-[calc(100%+14px)] rounded-lg border bg-background px-3 py-2 text-xs shadow-lg"
       style={{ left: x, top: y }}
     >
-      <p className="font-semibold">{titre} <span className="font-normal text-muted-foreground">· {c.niveau.nom}</span></p>
+      <p className="font-semibold">{titre} <span className="font-normal text-muted-foreground">· {c.annexe?.nom ?? c.niveau.nom}</span></p>
       {lignes.map((l) => <p key={l} className="text-muted-foreground">{l}</p>)}
       {cfc && <p className="mt-0.5"><span className="font-semibold">CFC {cfc.code}</span> <span className="text-muted-foreground">{cfc.libelle}</span></p>}
       {ouvrable && <p className="mt-1 text-[11px] text-muted-foreground">Cliquer pour l’ouvrir sur son plan</p>}

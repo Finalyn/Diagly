@@ -6,7 +6,9 @@
  * chaque niveau à sa hauteur, sa dalle, ses murs en trois bandes (sous
  * l'allège, jusqu'au linteau, au-dessus), le sol de ses pièces, et ses portes
  * et fenêtres dans leurs percements. Une feuille qui vaut pour plusieurs
- * étages ne calcule ses volumes qu'une fois.
+ * étages ne calcule ses volumes qu'une fois. Une annexe montée à part (un
+ * dépôt plus bas que le rez) se dessine dans le groupe de son niveau,
+ * décalée de sa hauteur : elle monte et se coupe avec lui.
  *
  * Les niveaux montent l'un après l'autre à l'ouverture. On tourne autour, on
  * zoome et on se déplace à la souris ou au doigt ; le survol et le clic
@@ -18,13 +20,18 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { MultiPolygon } from 'polygon-clipping'
-import { DALLE, type Feuille3D, type Maquette3D, type Niveau3D, type Ouverture3D, type Piece3D, type Pt } from '@/lib/plans/maquette3d'
+import { DALLE, type Annexe3D, type Feuille3D, type Maquette3D, type Niveau3D, type Ouverture3D, type Piece3D, type Pt } from '@/lib/plans/maquette3d'
 
-export type Cible =
-  | { nature: 'piece'; niveau: Niveau3D; piece: Piece3D }
-  | { nature: 'ouverture'; niveau: Niveau3D; ouverture: Ouverture3D }
-  | { nature: 'murs'; niveau: Niveau3D }
-  | { nature: 'dalle'; niveau: Niveau3D }
+/** L'élément touché, avec son niveau et, s'il en fait partie, l'annexe montée à part. */
+export type Cible = { niveau: Niveau3D; annexe?: Annexe3D } & (
+  | { nature: 'piece'; piece: Piece3D }
+  | { nature: 'ouverture'; ouverture: Ouverture3D }
+  | { nature: 'murs' }
+  | { nature: 'dalle' }
+)
+
+/** Ce que la scène dessine d'un corps : le niveau d'une feuille, ou l'une de ses annexes. */
+type Corps = Pick<Feuille3D, 'dalle' | 'murs' | 'pieces' | 'ouvertures'>
 
 export interface Rappels {
   /** La teinte d'un élément, selon les couleurs choisies. */
@@ -99,7 +106,7 @@ interface Volumes {
   sols: THREE.BufferGeometry[]
 }
 
-function volumesDe(f: Feuille3D): Volumes {
+function volumesDe(f: Corps): Volumes {
   return {
     dalle: volume(f.dalle, DALLE),
     murs: f.murs.filter((b) => b.forme.length && b.haut > b.bas).map((b, i, toutes) => {
@@ -139,30 +146,31 @@ export function monterScene(hote: HTMLElement, maquette: Maquette3D, rappels: Ra
     cibles.set(objet, cible)
   }
 
-  for (const niveau of maquette.niveaux) {
-    const f = niveau.feuille
-    let v = caches.get(f.cle)
-    if (!v) { v = volumesDe(f); caches.set(f.cle, v) }
-    const groupe = new THREE.Group()
-    groupe.position.y = niveau.z
-    if (options.animer) groupe.scale.y = 0.001
+  const volumes = (cle: string, c: Corps) => {
+    let v = caches.get(cle)
+    if (!v) { v = volumesDe(c); caches.set(cle, v) }
+    return v
+  }
 
-    ajouter(groupe, new THREE.Mesh(v.dalle, new THREE.MeshLambertMaterial()), { nature: 'dalle', niveau })
+  // Un corps dans son groupe : sa dalle, ses murs, le sol de ses pièces, ses portes et fenêtres.
+  const monterCorps = (groupe: THREE.Group, c: Corps, v: Volumes, niveau: Niveau3D, annexe?: Annexe3D) => {
+    const ou = annexe ? { niveau, annexe } : { niveau }
+    ajouter(groupe, new THREE.Mesh(v.dalle, new THREE.MeshLambertMaterial()), { nature: 'dalle', ...ou })
     const matMurs = new THREE.MeshLambertMaterial()
     for (const b of v.murs) {
       const mur = new THREE.Mesh(b.geometrie, matMurs)
       mur.position.y = DALLE + b.bas
-      ajouter(groupe, mur, { nature: 'murs', niveau })
+      ajouter(groupe, mur, { nature: 'murs', ...ou })
       const traits = new THREE.LineSegments(b.aretes, aretes)
       traits.position.y = mur.position.y
       groupe.add(traits)
     }
-    f.pieces.forEach((piece, i) => {
+    c.pieces.forEach((piece, i) => {
       const sol = new THREE.Mesh(v.sols[i], new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }))
       sol.position.y = DALLE + 0.01
-      ajouter(groupe, sol, { nature: 'piece', niveau, piece })
+      ajouter(groupe, sol, { nature: 'piece', piece, ...ou })
     })
-    for (const o of f.ouvertures) {
+    for (const o of c.ouvertures) {
       const haut = o.haut - o.bas - (o.porte ? SOUS_LE_LINTEAU : 0)
       const materiau = o.porte
         ? new THREE.MeshLambertMaterial()
@@ -170,7 +178,22 @@ export function monterScene(hote: HTMLElement, maquette: Maquette3D, rappels: Ra
       const piece = new THREE.Mesh(new THREE.BoxGeometry(o.largeur - 0.04, haut, o.porte ? 0.05 : 0.04), materiau)
       piece.position.set(o.centre[0], DALLE + o.bas + haut / 2, o.centre[1])
       piece.rotation.y = -o.angle
-      ajouter(groupe, piece, { nature: 'ouverture', niveau, ouverture: o })
+      ajouter(groupe, piece, { nature: 'ouverture', ouverture: o, ...ou })
+    }
+  }
+
+  for (const niveau of maquette.niveaux) {
+    const f = niveau.feuille
+    const groupe = new THREE.Group()
+    groupe.position.y = niveau.z
+    if (options.animer) groupe.scale.y = 0.001
+    monterCorps(groupe, f, volumes(f.cle, f), niveau)
+    // Les annexes montées à part, décalées de leur hauteur dans le groupe du niveau.
+    for (const a of f.annexes ?? []) {
+      const sous = new THREE.Group()
+      sous.position.y = a.dz
+      monterCorps(sous, a, volumes(`${f.cle}#${a.nom}`, a), niveau, a)
+      groupe.add(sous)
     }
     scene.add(groupe)
     niveaux.push({ groupe, rang: niveau.rang })
@@ -213,7 +236,12 @@ export function monterScene(hote: HTMLElement, maquette: Maquette3D, rappels: Ra
   const toucher = (e: PointerEvent): THREE.Mesh | null => {
     const r = renderer.domElement.getBoundingClientRect()
     rayons.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera)
-    const visibles = [...cibles.keys()].filter((m) => m.parent?.visible)
+    // Visible : son niveau l'est (une annexe est dans un groupe à elle, dans celui du niveau).
+    const visible = (o: THREE.Object3D) => {
+      for (let x: THREE.Object3D | null = o; x; x = x.parent) if (!x.visible) return false
+      return true
+    }
+    const visibles = [...cibles.keys()].filter(visible)
     return (rayons.intersectObjects(visibles, false)[0]?.object as THREE.Mesh | undefined) ?? null
   }
   const eclairer = (m: THREE.Mesh | null) => {
@@ -267,7 +295,7 @@ export function monterScene(hote: HTMLElement, maquette: Maquette3D, rappels: Ra
     maquette.niveaux.forEach((n, i) => {
       const visible = jusqua == null || n.rang <= jusqua
       niveaux[i].groupe.visible = visible
-      if (visible) haut = Math.max(haut, n.z + n.feuille.hauteur)
+      if (visible) haut = Math.max(haut, n.z + n.feuille.hauteur, ...(n.feuille.annexes ?? []).map((a) => n.z + a.dz + DALLE + a.hauteur))
     })
     const y = (b.z0 + haut) / 2
     const dy = y - controles.target.y

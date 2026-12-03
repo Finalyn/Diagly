@@ -93,7 +93,8 @@ export interface BatimentLu {
   /** Les feuilles à ne pas métrer : plan de situation, page de garde, légende, photo, document écrit. */
   ecartees: FeuilleEcartee[];
   niveaux: { nom: string; altitude: number | null; hauteur: number | null }[];
-  corps: { nom: string; description: string | null }[];
+  /** Altitudes en mètres, le rez du bâtiment principal à 0 : le sol fini du corps, le haut de son toit. */
+  corps: { nom: string; description: string | null; altitude: number | null; sommet: number | null }[];
   angles: AngleLu[];
   facades: FacadeLue[];
   ouvertures: OuvertureLue[];
@@ -130,7 +131,7 @@ Décris le bâtiment ainsi, en JSON :
 - "ecartees" : les feuilles qui n'ont RIEN à métrer et ne doivent pas être analysées : un plan de situation ou un extrait cadastral (le bâtiment n'y est qu'une emprise parmi les voisins), une page de garde, une légende ou une liste de plans, une photo, un document écrit. Pour chacune : { "feuille": son repère, "raison": en quelques mots, « plan de situation » }. Un plan d'étage, une coupe, une élévation, un plan de toiture se métrent toujours. Liste vide si tout se métre ;
 - "resume" : en trois phrases au plus, le bâtiment tel que tu le comprends (forme en plan, niveaux, corps, particularités) ;
 - "niveaux" : chaque niveau, de bas en haut : { "nom": "Sous-sol", "altitude": -3.00, "hauteur": 3.00 } (altitude du sol fini et hauteur d'étage en mètres, null si inconnues) ;
-- "corps" : chaque corps de bâtiment (principal, annexe, dépôt, garage accolé) : { "nom", "description" } ;
+- "corps" : chaque corps de bâtiment (principal, annexe, dépôt, garage accolé), le principal en premier : { "nom", "description", "altitude": l'altitude de son sol fini, "sommet": celle du haut de son toit ou de son acrotère } (altitudes en mètres, le rez du bâtiment principal à 0 ; null si inconnues) ;
 - "angles" : CHAQUE angle du contour du bâtiment principal en plan : { "position": "sud-ouest", "forme": "vif" | "arrondi" | "pan_coupe", "rayon": 1.935 ou null, "aGaucheDe": la façade (nom employé dans "facades") sur l'élévation de laquelle cet angle apparaît à GAUCHE du dessin, "aDroiteDe": celle où il apparaît à DROITE } ;
 - "facades" : chaque façade du bâtiment principal : { "nom": "sud", "feuille": le repère de la feuille de son élévation, "longueur": en mètres si elle est cotée, "hauteur": du terrain au haut du mur, en mètres si elle se lit, "description": en une phrase } ;
 - "ouvertures" : les fenêtres, portes-fenêtres et portes de chaque façade, niveau par niveau, en croisant plans d'étage et élévations : { "facade", "niveau", "nombre", "genre": "fenêtre" | "porte-fenêtre" | "porte" | "soupirail", "cotes": « 1.20 × 1.30 » (largeur × hauteur en mètres) ou null, "dansAngle": true si elles sont dans une partie courbe ou en pan coupé } ;
@@ -204,7 +205,7 @@ export function validerBatiment(brut: unknown): BatimentLu | null {
     }),
     corps: liste(b.corps).flatMap((o) => {
       const nom = court(o.nom);
-      return nom ? [{ nom, description: long(o.description) }] : [];
+      return nom ? [{ nom, description: long(o.description), altitude: nombre(o.altitude, -100, 500), sommet: nombre(o.sommet, -100, 500) }] : [];
     }),
     angles: liste(b.angles).flatMap((o) => {
       const position = court(o.position);
@@ -244,7 +245,11 @@ export function texteDuBatiment(b: BatimentLu): string {
   const lignes: string[] = [];
   if (b.resume) lignes.push(`Résumé : ${b.resume}`);
   if (b.niveaux.length) lignes.push(`Niveaux : ${b.niveaux.map((n) => `${n.nom}${n.altitude !== null || n.hauteur !== null ? ` (${joindre([n.altitude !== null && `altitude ${n.altitude}`, n.hauteur !== null && `hauteur d'étage ${m(n.hauteur)}`])})` : ""}`).join(" ; ")}.`);
-  if (b.corps.length) lignes.push(`Corps : ${b.corps.map((c) => (c.description ? `${c.nom} (${c.description})` : c.nom)).join(" ; ")}.`);
+  if (b.corps.length) {
+    const cotes = (c: BatimentLu["corps"][number]) => joindre([c.altitude !== null && `sol à ${c.altitude}`, c.sommet !== null && `haut à ${c.sommet}`]);
+    const corps = (c: BatimentLu["corps"][number]) => [c.nom, c.description && `(${c.description})`, cotes(c) && `[${cotes(c)}]`].filter(Boolean).join(" ");
+    lignes.push(`Corps : ${b.corps.map(corps).join(" ; ")}.`);
+  }
   if (b.angles.length) {
     lignes.push("Angles du bâtiment principal :");
     for (const a of b.angles) {

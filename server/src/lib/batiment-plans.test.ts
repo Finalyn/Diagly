@@ -7,7 +7,7 @@ const APERCU: PageApercu = { repere: "F1 p. 2", nom: "Jeu.pdf", largeurImage: 16
 const REPONSE = {
   resume: "Immeuble de 4 niveaux, deux angles arrondis côté rue.",
   niveaux: [{ nom: "Sous-sol", altitude: -3, hauteur: 3 }, { nom: "Rez", altitude: "0,00", hauteur: 2.9 }, { nom: "" }],
-  corps: [{ nom: "Bâtiment principal" }, { nom: "Dépôt", description: "annexe au nord" }],
+  corps: [{ nom: "Bâtiment principal" }, { nom: "Dépôt", description: "annexe au nord", altitude: "-0,86", sommet: 2.56 }],
   angles: [
     { position: "sud-ouest", forme: "Arrondi", rayon: "1,935", aGaucheDe: "sud", aDroiteDe: "ouest" },
     { position: "nord-est", forme: "vif", rayon: 4, aGaucheDe: "nord", aDroiteDe: "est" },
@@ -46,6 +46,10 @@ describe("la lecture d'ensemble", () => {
     expect(b.ouvertures).toHaveLength(1);
     expect(b.facades[0].description).toBe("Façade sur rue, balcons");
     expect(b.descentes).toEqual([{ ou: "angle nord-est", nombre: 2, longueur: 8.85 }]);
+    expect(b.corps).toEqual([
+      { nom: "Bâtiment principal", description: null, altitude: null, sommet: null },
+      { nom: "Dépôt", description: "annexe au nord", altitude: -0.86, sommet: 2.56 },
+    ]);
   });
 
   it("rend null une réponse qui ne décrit rien", () => {
@@ -58,6 +62,7 @@ describe("la lecture d'ensemble", () => {
     expect(t).toMatch(/- sud-ouest : arrondi, rayon 1,935 m ; apparaît à gauche de l'élévation « sud », à droite de l'élévation « ouest »\./);
     expect(t).toMatch(/- sud, 1er : 2 porte-fenêtres 1\.20 × 2\.20\./);
     expect(t).toMatch(/Balcons : façade sud, 1er, garde-corps 8,18 m\./);
+    expect(t).toMatch(/Corps : Bâtiment principal ; Dépôt \(annexe au nord\) \[sol à -0\.86, haut à 2\.56\]\./);
     expect(t).toMatch(/À vérifier : La façade ouest/);
   });
 });

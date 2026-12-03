@@ -770,7 +770,8 @@ export interface BatimentCompris {
   ecartees?: { feuille: string; raison: string }[]
   resume: string | null
   niveaux: { nom: string; altitude: number | null; hauteur: number | null }[]
-  corps: { nom: string; description: string | null }[]
+  /** Altitudes en mètres, le rez du bâtiment principal à 0 (absentes des lectures d'avant décembre 2026). */
+  corps: { nom: string; description: string | null; altitude?: number | null; sommet?: number | null }[]
   angles: { position: string; forme: 'vif' | 'arrondi' | 'pan_coupe'; rayon: number | null; aGaucheDe: string | null; aDroiteDe: string | null }[]
   facades: { nom: string; feuille: string | null; longueur: number | null; hauteur: number | null; description: string | null }[]
   ouvertures: { facade: string; niveau: string | null; nombre: number; genre: string | null; cotes: string | null; dansAngle: boolean }[]

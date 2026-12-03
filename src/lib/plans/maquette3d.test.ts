@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { PlanAnnotation, TypeZoneIA } from '../api-types'
 import type { CategorieComptee } from '../base-cfc/comptages'
-import { ALLEGE, LINTEAU, maquetteDuJeu, surfaceDe, type Pt } from './maquette3d'
+import { ALLEGE, altitudesDuCorps, LINTEAU, maquetteDuJeu, surfaceDe, type Pt } from './maquette3d'
 import type { PlanPourQuantites } from './quantites'
 
 /** 10 px par mètre sur toutes les pages. */
@@ -114,6 +114,46 @@ describe('la maquette 3D des métrés', () => {
     expect(etendue(premier, 1)).toEqual([-4.5, 4.5])
     expect(etendue(rezG, 0)).toEqual([-6, 11])
     expect(etendue(rezG, 1)).toEqual([-4.5, 4.5])
+  })
+
+  it('monte à part une annexe dont la lecture donne l’altitude : le dépôt au niveau de la cour', () => {
+    // Un dépôt de 5 × 4 accolé à l'est du rez, avec sa pièce et une fenêtre sur sa façade est, posée un peu dehors.
+    const depot = [
+      rect(1, 12, 0, 5, 4, 'emprise', { text: 'Emprise du dépôt' }),
+      rect(1, 12.3, 0.3, 4.4, 3.4, 'piece', { text: 'Dépôt' }),
+      repere(1, 17.05, 2, 'fenetre'),
+    ]
+    const description = 'Annexe d’un niveau (17.94 m²) à toit plat (+2.56). Elle est accolée à la façade nord-est, au niveau de la cour (-0.86).'
+    const lecture = {
+      niveaux: [{ nom: 'Rez-de-chaussée', altitude: 0, hauteur: 2.9 }],
+      ouvertures: [],
+      corps: [{ nom: 'Bâtiment principal', description: null }, { nom: 'Dépôt', description }],
+    }
+    const plan = { id: 'd', name: 'Jeu', mimeType: 'application/pdf', scalePxPerM: null, annotations: [ECHELLE, ...etage(1, depot), ...etage(2)] }
+    const feuilles = { pages: { 1: { type: 'plan_etage' as const, niveau: 'Rez' }, 2: { type: 'plan_etage' as const, niveau: '1er' } } }
+    const md = maquetteDuJeu([{ plan, feuilles }], { lecture })
+    const rezD = md.niveaux.find((x) => x.rang === 0)!.feuille
+
+    expect(altitudesDuCorps({ description })).toEqual({ sol: -0.86, haut: 2.56 })
+    expect(rezD.annexes).toHaveLength(1)
+    const a = rezD.annexes![0]
+    // Son sol 86 cm sous le rez, ses murs jusqu'au toit : 2,56 + 0,86.
+    expect([a.nom, a.dz, a.hauteur]).toEqual(['Dépôt', -0.86, 3.42])
+    expect(surfaceDe(a.dalle)).toBeCloseTo(20)
+    expect(surfaceDe(rezD.dalle)).toBeCloseTo(108)
+    expect(a.pieces.map((p) => p.nom)).toEqual(['Dépôt'])
+    expect(rezD.pieces.map((p) => p.nom)).toEqual(['Séjour', 'Chambre'])
+    // La fenêtre est à lui, sur son allège ; le rez garde sa porte et sa fenêtre.
+    expect(a.ouvertures.map((o) => [o.categorie, o.bas, o.haut])).toEqual([['fenetre', ALLEGE, LINTEAU]])
+    expect(rezD.ouvertures).toHaveLength(2)
+    expect(Math.max(...a.murs.map((b) => b.haut))).toBe(3.42)
+    // L'encombrement descend jusqu'au pied de sa dalle.
+    expect(md.boite.z0).toBeCloseTo(-0.86)
+
+    // Les altitudes données par la lecture passent avant la description ; sans altitude, l'annexe reste au niveau.
+    expect(altitudesDuCorps({ description, altitude: -1, sommet: 2 })).toEqual({ sol: -1, haut: 2 })
+    const sans = maquetteDuJeu([{ plan, feuilles }], { lecture: { ...lecture, corps: [lecture.corps[0], { nom: 'Dépôt', description: 'Annexe au nord-est.' }] } })
+    expect(sans.niveaux.find((x) => x.rang === 0)!.feuille.annexes).toBeUndefined()
   })
 
   it('garde la place d’une feuille dessinée au même endroit, et centre celle qui ne l’est pas', () => {
