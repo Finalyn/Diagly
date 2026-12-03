@@ -69,7 +69,7 @@ function comparable(s: string): string {
  */
 const REGLES: readonly { categorie: CategorieSia416; motif: RegExp }[] = [
   { categorie: 'SI', motif: /\b(chaufferie|locaux? techniques?|local (de )?(chauffage|citerne|ventilation|electrique|technique)|gaines?|machinerie|citerne)\b/ },
-  { categorie: 'SUS', motif: /\b(caves?|buanderies?|locaux? (a |aux |pour )?(velos?|poubelles|conteneurs)|velos|depots?|galetas|greniers?|abris?( pc| de protection civile)?|sechoir)\b/ },
+  { categorie: 'SUS', motif: /\b(caves?|buanderies?|loca(?:l|ux) (?:a |aux |pour (?:les )?)?(?:velos?|poubelles|conteneurs|poussettes)|velos|depots?|galetas|greniers?|abris?( pc| de protection civile)?|sechoir)\b/ },
   { categorie: 'SUP', motif: /\b(sejours?|salons?|salle a manger|coin repas|chambres?|cuisines?|bains?|salle de bains?|salle d'eau|douches?|wc|w\.c|toilettes?|bureaux?|living)\b/ },
   { categorie: 'SD', motif: /\b(halls?|halle|couloirs?|corridors?|degagements?|cage d'escaliers?|escaliers?|paliers?|vestibules?|sas|circulations?|entree|ascenseurs?)\b/ },
 ]

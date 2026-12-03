@@ -10,7 +10,9 @@ import type { Cible, Scene3D } from './scene3d'
  * La vue 3D de l'espace Métrés : le bâtiment monté des formes validées du
  * jeu de plans (lib/plans/maquette3d.ts). Aucune IA n'y intervient : les
  * murs sont l'emprise moins les pièces, les portes et les fenêtres percent à
- * leur repère, chaque plan d'étage monte à son niveau.
+ * leur repère, chaque plan d'étage monte à son niveau. Les cloisons de caves,
+ * la faïence des pièces d'eau et les espaces sans pièce tracée se voient à
+ * part, dans leur couleur.
  *
  * three.js ne se charge qu'à l'ouverture de la vue (scene3d.ts). On tourne
  * autour, on zoome, on ne garde que les niveaux jusqu'à un étage pour voir
@@ -35,6 +37,12 @@ const DALLE = '#dfe4ec'
 const BOIS = '#b98a56'
 const VERRE = '#8bb8f0'
 const NEUTRE = '#e6eaf0'
+/** Les cloisons de caves (claires-voies), la faïence et les espaces sans pièce tracée. */
+const CLAIRE_VOIE = '#d9b98f'
+const FAIENCE = '#7cc3d6'
+/** Un espace sans pièce tracée est rayé (scene3d.ts) : sa teinte reste blanche, la légende imite les rayures. */
+const VIDE = '#ffffff'
+const RAYURES = 'repeating-linear-gradient(45deg, #f59e0b 0 2px, #ffffff 2px 5px)'
 
 /** Une couleur éclaircie, mêlée de blanc dans la proportion `blanc`. */
 function nuance(hex: string, blanc: number) {
@@ -68,6 +76,8 @@ export function Maquette3DVue({ maquette, ouvrages, onVoir }: {
         const articles = CATEGORIE[c.ouverture.categorie].articles
         o = ouvrages.find((x) => x.articleId && articles.includes(x.articleId))
       }
+      // La faïence : l'ouvrage de revêtement de paroi en carreaux du diagnostic, s'il y en a un.
+      if (c.nature === 'faience') o = ouvrages.find((x) => x.cfcCode?.startsWith('282.4'))
       return o?.cfcCode ? { code: o.cfcCode, libelle: o.libelle } : null
     }
   }, [ouvrages])
@@ -85,21 +95,38 @@ export function Maquette3DVue({ maquette, ouvrages, onVoir }: {
           const c = cfcDe({ nature: 'ouverture', niveau: n, ouverture })
           if (c) vus.set(c.code, c.libelle)
         }
+        for (const faience of corps.faiences ?? []) {
+          const c = cfcDe({ nature: 'faience', niveau: n, faience })
+          if (c) vus.set(c.code, c.libelle)
+        }
       }
     }
     return [...vus].sort((a, b) => a[0].localeCompare(b[0], 'fr', { numeric: true }))
       .map(([code, libelle], i) => ({ code, libelle, couleur: PALETTE[i % PALETTE.length] }))
   }, [maquette, cfcDe])
 
+  // Ce que la maquette montre en plus des pièces : pour la légende.
+  const garnitures = useMemo(() => {
+    const corps = maquette.niveaux.flatMap((n) => [n.feuille, ...(n.feuille.annexes ?? [])])
+    return {
+      faience: corps.some((c) => c.faiences?.length),
+      cloison: corps.some((c) => c.cloisons?.length),
+      vide: corps.some((c) => c.vides?.length),
+    }
+  }, [maquette])
+
   const teinte = useMemo(() => (c: Cible): string => {
     if (c.nature === 'murs') return MUR
     if (c.nature === 'dalle') return DALLE
+    if (c.nature === 'cloison') return CLAIRE_VOIE
+    if (c.nature === 'vide') return VIDE
     if (couleurs === 'cfc') {
       const cfc = cfcDe(c)
       const couleur = cfc ? codes.find((x) => x.code === cfc.code)?.couleur : null
       if (c.nature === 'piece') return couleur ? nuance(couleur, 0.55) : NEUTRE
       return couleur ?? NEUTRE
     }
+    if (c.nature === 'faience') return FAIENCE
     if (c.nature === 'piece') return nuance(c.piece.sia ? COULEURS_SIA416[c.piece.sia] : COULEUR_NON_AFFECTEE, 0.7)
     return c.ouverture.porte ? BOIS : VERRE
   }, [couleurs, cfcDe, codes])
@@ -123,6 +150,7 @@ export function Maquette3DVue({ maquette, ouvrages, onVoir }: {
           clic: (c) => {
             const [planId, page] = c.niveau.feuille.cle.split('#')
             if (c.nature === 'piece') rappels.current.onVoir(planId, Number(page), c.piece.id)
+            if (c.nature === 'faience') rappels.current.onVoir(planId, Number(page), c.faience.pieceId)
             if (c.nature === 'ouverture') rappels.current.onVoir(planId, Number(page), c.ouverture.id)
           },
         }, { animer: !dejaMontee.current })
@@ -215,6 +243,13 @@ export function Maquette3DVue({ maquette, ouvrages, onVoir }: {
           ) : (
             <p className="text-muted-foreground">Aucun élément n’est encore relié à un ouvrage du diagnostic.</p>
           )}
+          {(garnitures.faience || garnitures.cloison || garnitures.vide) && (
+            <ul className="mt-2 space-y-1 border-t pt-2">
+              {garnitures.faience && couleurs === 'sia' && <Pastille couleur={FAIENCE} nom="Faïence et crédences" />}
+              {garnitures.cloison && <Pastille couleur={CLAIRE_VOIE} nom="Cloisons de caves" />}
+              {garnitures.vide && <Pastille couleur={RAYURES} nom="Espace sans pièce tracée, à vérifier" />}
+            </ul>
+          )}
           <p className="mt-2 border-t pt-2 text-[11px] text-muted-foreground">Montée des formes validées : murs déduits de l’emprise et des pièces, ouvertures à leur repère.</p>
         </div>
         {maquette.ecartees.length > 0 && <Ecartees ecartees={maquette.ecartees} className="pointer-events-auto" />}
@@ -233,19 +268,47 @@ export function Maquette3DVue({ maquette, ouvrages, onVoir }: {
   )
 }
 
+function Pastille({ couleur, nom }: { couleur: string; nom: string }) {
+  return (
+    <li className="flex items-center gap-2">
+      <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: couleur }} />
+      <span className="truncate text-muted-foreground">{nom}</span>
+    </li>
+  )
+}
+
+const metres = (v: number) => `${v.toLocaleString('fr-CH', { maximumFractionDigits: 2 })} m`
+
+const TITRES: Record<Cible['nature'], string> = {
+  piece: '', ouverture: '', faience: '', murs: 'Murs', dalle: 'Dalle', cloison: 'Cloison de cave', vide: 'Espace sans pièce tracée',
+}
+
 function Infobulle({ cible: c, x, y, cfc }: { cible: Cible; x: number; y: number; cfc: { code: string; libelle: string } | null }) {
-  const titre = c.nature === 'piece' ? c.piece.nom : c.nature === 'ouverture' ? c.ouverture.nom : c.nature === 'murs' ? 'Murs' : 'Dalle'
+  const titre = c.nature === 'piece' ? c.piece.nom
+    : c.nature === 'ouverture' ? c.ouverture.nom
+      : c.nature === 'faience' ? `${c.faience.libelle}, ${c.faience.nom.charAt(0).toLowerCase()}${c.faience.nom.slice(1)}`
+        : TITRES[c.nature]
   const lignes: string[] = []
   if (c.nature === 'piece') {
     lignes.push(surface(c.piece.surface))
     lignes.push(c.piece.sia ? `${c.piece.sia} · ${NOMS_SIA416[c.piece.sia]}` : 'Catégorie SIA 416 à choisir')
+    if (c.piece.faience) lignes.push(`${c.piece.faience.libelle} ${surface(c.piece.faience.surface)}`)
+  }
+  if (c.nature === 'faience') {
+    lignes.push(`${surface(c.faience.surface)}, baies déduites`)
+    lignes.push(c.faience.bas > 0 ? `De ${metres(c.faience.bas)} à ${metres(c.faience.haut)}` : `Jusqu’à ${metres(c.faience.haut)}`)
+  }
+  if (c.nature === 'cloison') lignes.push('Claire-voie ou planches, plus légère qu’un mur')
+  if (c.nature === 'vide') {
+    lignes.push(surface(c.vide.surface))
+    lignes.push('Aucune pièce n’y est tracée : à tracer pour qu’il compte au métré')
   }
   if (c.nature === 'murs' && c.annexe) {
     lignes.push(`Hauteur ${c.annexe.hauteur.toLocaleString('fr-CH')} m`)
     const dz = Math.abs(c.annexe.dz).toLocaleString('fr-CH')
     if (c.annexe.dz) lignes.push(`Sol ${dz} m plus ${c.annexe.dz < 0 ? 'bas' : 'haut'} que le ${c.niveau.nom.toLowerCase()}`)
   } else if (c.nature === 'murs') lignes.push(`Hauteur d’étage ${c.niveau.feuille.hauteur.toLocaleString('fr-CH')} m`)
-  const ouvrable = c.nature === 'piece' || c.nature === 'ouverture'
+  const ouvrable = c.nature === 'piece' || c.nature === 'ouverture' || c.nature === 'faience'
   return (
     <div
       className="pointer-events-none absolute z-10 w-max max-w-64 -translate-x-1/2 -translate-y-[calc(100%+14px)] rounded-lg border bg-background px-3 py-2 text-xs shadow-lg"

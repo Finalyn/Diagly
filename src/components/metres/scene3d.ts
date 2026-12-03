@@ -6,7 +6,9 @@
  * chaque niveau à sa hauteur, sa dalle, ses murs en trois bandes (sous
  * l'allège, jusqu'au linteau, au-dessus), le sol de ses pièces, et ses portes
  * et fenêtres dans leurs percements. Une feuille qui vaut pour plusieurs
- * étages ne calcule ses volumes qu'une fois. Une annexe montée à part (un
+ * étages ne calcule ses volumes qu'une fois. Les cloisons de caves, la
+ * faïence des pièces d'eau et les espaces sans pièce tracée ont leur matière
+ * à eux. Une annexe montée à part (un
  * dépôt plus bas que le rez) se dessine dans le groupe de son niveau,
  * décalée de sa hauteur : elle monte et se coupe avec lui.
  *
@@ -20,7 +22,9 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { MultiPolygon } from 'polygon-clipping'
-import { DALLE, type Annexe3D, type Feuille3D, type Maquette3D, type Niveau3D, type Ouverture3D, type Piece3D, type Pt } from '@/lib/plans/maquette3d'
+import {
+  DALLE, type Annexe3D, type Bande3D, type Faience3D, type Feuille3D, type Maquette3D, type Niveau3D, type Ouverture3D, type Piece3D, type Pt, type Vide3D,
+} from '@/lib/plans/maquette3d'
 
 /** L'élément touché, avec son niveau et, s'il en fait partie, l'annexe montée à part. */
 export type Cible = { niveau: Niveau3D; annexe?: Annexe3D } & (
@@ -28,10 +32,13 @@ export type Cible = { niveau: Niveau3D; annexe?: Annexe3D } & (
   | { nature: 'ouverture'; ouverture: Ouverture3D }
   | { nature: 'murs' }
   | { nature: 'dalle' }
+  | { nature: 'cloison' }
+  | { nature: 'faience'; faience: Faience3D }
+  | { nature: 'vide'; vide: Vide3D }
 )
 
 /** Ce que la scène dessine d'un corps : le niveau d'une feuille, ou l'une de ses annexes. */
-type Corps = Pick<Feuille3D, 'dalle' | 'murs' | 'pieces' | 'ouvertures'>
+type Corps = Pick<Feuille3D, 'dalle' | 'murs' | 'pieces' | 'ouvertures' | 'cloisons' | 'vides' | 'faiences'>
 
 export interface Rappels {
   /** La teinte d'un élément, selon les couleurs choisies. */
@@ -99,21 +106,57 @@ function aretesSansJoints(geometrie: THREE.BufferGeometry, hauteur: number, gard
   return g
 }
 
+/** Une suite de bandes en volumes, avec leurs arêtes sans les joints d'une bande à l'autre. */
+type Tranches = { geometrie: THREE.BufferGeometry; aretes: THREE.BufferGeometry; bas: number }[]
+
+/** Les rayures d'un espace sans pièce tracée : un sol à vérifier, qu'on ne confond avec aucune pièce. */
+function rayures(): THREE.Texture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const x = c.getContext('2d')!
+  x.fillStyle = '#ffffff'
+  x.fillRect(0, 0, 64, 64)
+  x.strokeStyle = '#f59e0b'
+  x.lineWidth = 11
+  for (let k = -64; k <= 64; k += 32) {
+    x.beginPath()
+    x.moveTo(k, 0)
+    x.lineTo(k + 64, 64)
+    x.stroke()
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  // Les coordonnées de texture d'un sol sont ses mètres : une rayure tous les 25 cm.
+  t.repeat.set(2, 2)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
 /** Les volumes d'une feuille, faits une fois pour tous les étages qu'elle représente. */
 interface Volumes {
   dalle: THREE.BufferGeometry
-  murs: { geometrie: THREE.BufferGeometry; aretes: THREE.BufferGeometry; bas: number }[]
+  murs: Tranches
   sols: THREE.BufferGeometry[]
+  cloisons: Tranches
+  vides: THREE.BufferGeometry[][]
+  faiences: Tranches[]
+}
+
+function tranches(bandes: Bande3D[]): Tranches {
+  return bandes.filter((b) => b.forme.length && b.haut > b.bas).map((b, i, toutes) => {
+    const geometrie = volume(b.forme, b.haut - b.bas)
+    return { geometrie, aretes: aretesSansJoints(geometrie, b.haut - b.bas, i === 0, i === toutes.length - 1), bas: b.bas }
+  })
 }
 
 function volumesDe(f: Corps): Volumes {
   return {
     dalle: volume(f.dalle, DALLE),
-    murs: f.murs.filter((b) => b.forme.length && b.haut > b.bas).map((b, i, toutes) => {
-      const geometrie = volume(b.forme, b.haut - b.bas)
-      return { geometrie, aretes: aretesSansJoints(geometrie, b.haut - b.bas, i === 0, i === toutes.length - 1), bas: b.bas }
-    }),
+    murs: tranches(f.murs),
     sols: f.pieces.map((p) => aplat([p.contour, ...p.trous])),
+    cloisons: tranches(f.cloisons ?? []),
+    vides: (f.vides ?? []).map((v) => v.forme.map((poly) => aplat(poly as Pt[][]))),
+    faiences: (f.faiences ?? []).map((x) => tranches(x.bandes)),
   }
 }
 
@@ -141,6 +184,7 @@ export function monterScene(hote: HTMLElement, maquette: Maquette3D, rappels: Ra
   const niveaux: { groupe: THREE.Group; rang: number }[] = []
   const caches = new Map<string, Volumes>()
   const aretes = new THREE.LineBasicMaterial({ color: 0x8a94a6, transparent: true, opacity: 0.45 })
+  const raye = rayures()
   const ajouter = (groupe: THREE.Group, objet: THREE.Mesh, cible: Cible) => {
     groupe.add(objet)
     cibles.set(objet, cible)
@@ -156,19 +200,33 @@ export function monterScene(hote: HTMLElement, maquette: Maquette3D, rappels: Ra
   const monterCorps = (groupe: THREE.Group, c: Corps, v: Volumes, niveau: Niveau3D, annexe?: Annexe3D) => {
     const ou = annexe ? { niveau, annexe } : { niveau }
     ajouter(groupe, new THREE.Mesh(v.dalle, new THREE.MeshLambertMaterial()), { nature: 'dalle', ...ou })
-    const matMurs = new THREE.MeshLambertMaterial()
-    for (const b of v.murs) {
-      const mur = new THREE.Mesh(b.geometrie, matMurs)
-      mur.position.y = DALLE + b.bas
-      ajouter(groupe, mur, { nature: 'murs', ...ou })
-      const traits = new THREE.LineSegments(b.aretes, aretes)
-      traits.position.y = mur.position.y
-      groupe.add(traits)
+    // Des tranches de murs dans une matière, chacune touchable, avec leurs arêtes.
+    const monter = (ts: Tranches, materiau: THREE.Material, cible: Cible) => {
+      for (const b of ts) {
+        const mur = new THREE.Mesh(b.geometrie, materiau)
+        mur.position.y = DALLE + b.bas
+        ajouter(groupe, mur, cible)
+        const traits = new THREE.LineSegments(b.aretes, aretes)
+        traits.position.y = mur.position.y
+        groupe.add(traits)
+      }
     }
+    monter(v.murs, new THREE.MeshLambertMaterial(), { nature: 'murs', ...ou })
+    // Les cloisons de caves : des claires-voies, qu'on devine à travers.
+    monter(v.cloisons, new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.8 }), { nature: 'cloison', ...ou })
+    c.faiences?.forEach((faience, i) => monter(v.faiences[i], new THREE.MeshLambertMaterial(), { nature: 'faience', faience, ...ou }))
     c.pieces.forEach((piece, i) => {
       const sol = new THREE.Mesh(v.sols[i], new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }))
       sol.position.y = DALLE + 0.01
       ajouter(groupe, sol, { nature: 'piece', piece, ...ou })
+    })
+    c.vides?.forEach((vide, i) => {
+      const materiau = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, map: raye })
+      for (const g of v.vides[i]) {
+        const sol = new THREE.Mesh(g, materiau)
+        sol.position.y = DALLE + 0.01
+        ajouter(groupe, sol, { nature: 'vide', vide, ...ou })
+      }
     })
     for (const o of c.ouvertures) {
       const haut = o.haut - o.bas - (o.porte ? SOUS_LE_LINTEAU : 0)
@@ -316,6 +374,7 @@ export function monterScene(hote: HTMLElement, maquette: Maquette3D, rappels: Ra
       renderer.domElement.removeEventListener('pointerup', lacher)
       renderer.domElement.removeEventListener('pointerleave', sortir)
       controles.dispose()
+      raye.dispose()
       scene.traverse((o) => {
         if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
           o.geometry.dispose()

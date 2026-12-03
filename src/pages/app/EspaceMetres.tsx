@@ -650,7 +650,10 @@ export function EspaceMetres() {
   const [report, setReport] = useState<{ resume: ResumeReport; etat: 'pret' | 'en-cours' | 'fait'; erreur: string | null } | null>(null)
   const ouvrirReport = () => {
     const resume = resumeDuReport(panneau, jeu, comptagesDuDossier(projet?.comptages),
-      items.map((o) => ({ id: o.id, cfcCode: o.cfcCode ?? null, cfcLabel: o.cfcLabel, unit: o.unit ?? null, area: o.area ?? null })))
+      items.map((o) => ({
+        id: o.id, cfcCode: o.cfcCode ?? null, cfcLabel: o.cfcLabel, unit: o.unit ?? null, area: o.area ?? null,
+        articleId: o.articleId ?? null, localisation: o.localisation ?? null,
+      })))
     setReport({ resume, etat: 'pret', erreur: null })
   }
   const confirmerReport = async () => {

@@ -1,8 +1,10 @@
 /**
  * « Reporter au dossier » : ce que le métré écrira, à lire avant d'écrire.
  *
- * Deux choses partent : les éléments comptés vers les comptages du dossier,
- * et les quantités des zones rattachées à un ouvrage vers leurs relevés. Une
+ * Trois choses partent : les éléments comptés vers les comptages du dossier,
+ * les quantités des zones rattachées à un ouvrage vers leurs relevés, et la
+ * faïence et les sols carrelés mesurés sur les pièces vers les revêtements en
+ * carreaux et le carrelage de sol du relevé. Une
  * quantité relevée sur place ou un compte saisi à la main ne disparaissent
  * pas sans qu'on ait vu ce qui les remplace : la fenêtre le dit, ouvrage par
  * ouvrage, et rien ne s'écrit avant la confirmation.
@@ -16,6 +18,7 @@ const RAISONS: Record<string, string> = {
   'unite-incompatible': 'unité incompatible',
   'rien-a-reporter': 'rien à reporter',
   'deja-a-jour': 'déjà à jour',
+  'plusieurs-releves': 'plusieurs relevés : à reporter à la main',
 }
 
 export function ReportDossier({ dossier, resume, etat, erreur, onConfirmer, onFermer }: {
@@ -57,14 +60,14 @@ export function ReportDossier({ dossier, resume, etat, erreur, onConfirmer, onFe
             <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Quantités des ouvrages</p>
             {resume.ouvrages.length ? (
               <ul className="divide-y rounded-lg border">
-                {resume.ouvrages.map(({ ouvrage, apport, verdict }) => (
+                {resume.ouvrages.map(({ ouvrage, apport, mesure, verdict }) => (
                   <li key={ouvrage.id} className="flex items-start gap-2 px-2.5 py-2">
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">
                         {ouvrage.cfcCode && <span className="mr-1.5 font-mono text-xs text-muted-foreground">{ouvrage.cfcCode}</span>}{ouvrage.cfcLabel}
                       </span>
                       <span className="block text-xs text-muted-foreground">
-                        Au dossier : {ouvrage.area != null ? ouvrage.area : 'aucune'} · {apport.zones.length} zone{apport.zones.length > 1 ? 's' : ''}
+                        Au dossier : {ouvrage.area != null ? ouvrage.area : 'aucune'} · {mesure ?? `${apport.zones.length} zone${apport.zones.length > 1 ? 's' : ''}`}
                         {apport.zones.some((z) => z.multiplicateur > 1) ? ', étages types compris' : ''}
                       </span>
                     </span>

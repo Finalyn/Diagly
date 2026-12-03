@@ -35,6 +35,9 @@ import {
   type ClassificationQ, type CleClassification, type InstanceQ, type PanneauQuantites, type PlanPourQuantites, type QuantiteDerivee,
 } from './quantites'
 import type { UniteRecap } from './recapitulatif'
+import { rangDuNiveau } from './niveaux'
+
+export { rangDuNiveau }
 import {
   CATEGORIES_SIA416, COULEUR_NON_AFFECTEE, COULEURS_SIA416, MENTION_SIA416, NOMS_SIA416, type CategorieSia416, type Sia416,
 } from './sia416'
@@ -139,29 +142,6 @@ export interface ElementMetre {
 }
 
 const sansAccents = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-
-/**
- * Le rang d'un niveau, pour ranger les tableaux du bas vers le haut :
- * « 2e sous-sol » avant « Sous-sol », puis « Rez », « 1er », « 1er au 3e »,
- * les combles et la toiture. null quand le nom ne dit pas de niveau (une
- * façade, une coupe) : ces feuilles suivent, dans l'ordre du jeu.
- */
-export function rangDuNiveau(nom: string): number | null {
-  const t = sansAccents(nom)
-  const sousSol = t.match(/(\d+)\s*(?:er|re|e|eme)?\s*sous[- ]?sols?/)
-  if (sousSol) return -Number(sousSol[1])
-  if (/sous[- ]?sols?|\bss\b|\bcaves?\b|souterrain/.test(t)) return -1
-  const negatif = t.match(/(?:^|\s)-\s?(\d+)\b/)
-  if (negatif) return -Number(negatif[1])
-  if (/rez[- ]?inferieur/.test(t)) return -0.5
-  if (/rez[- ]?superieur/.test(t)) return 0.5
-  if (/\brez\b|\brdc\b/.test(t)) return 0
-  const etage = t.match(/\b(\d+)\s*(?:er|re|e|eme)\b/) ?? t.match(/\b(?:etages?|niveau)\s+(\d+)\b/)
-  if (etage) return Number(etage[1])
-  if (/combles?|attique|galetas|sous[- ]toit/.test(t)) return 50
-  if (/toiture|\btoit\b/.test(t)) return 60
-  return null
-}
 
 /** Les niveaux connus d'abord, du plus bas au plus haut ; les autres feuilles ensuite, dans l'ordre du jeu. */
 export function ordonnerParNiveau<T>(xs: T[], nom: (x: T) => string, rang: (x: T) => number): T[] {

@@ -8,7 +8,15 @@
  *
  * Les murs sont ce que le plan noircit : l'emprise du bâtiment moins ses
  * pièces, cloisons comprises, plus les murs tracés à la main. Sans emprise,
- * elle se déduit des pièces, élargies d'un demi-mur. Les repères des portes
+ * elle se déduit des pièces, élargies d'un demi-mur. Deux pièces tracées bord
+ * à bord (des caves séparées par des claires-voies, un hall et sa salle de
+ * bains) reçoivent une cloison légère entre elles ; celles des caves se
+ * montrent à part. Un « mur » trop épais pour en être un (un palier qu'on
+ * n'a pas tracé) ne monte pas en bloc plein : il reste un sol à vérifier,
+ * bordé d'un mur mince.
+ *
+ * Les murs d'une salle de bains, d'un WC ou d'une cuisine portent leur
+ * faïence (revetements.ts), à sa hauteur, baies découpées. Les repères des portes
  * et des fenêtres percent les murs à leur place, chacun à sa hauteur : une
  * porte ou une porte-fenêtre depuis le sol, une fenêtre sur son allège, un
  * soupirail sous le plafond. Les cotes viennent du nom du repère
@@ -32,123 +40,44 @@
  * ne fait que dessiner ce qu'il rend.
  */
 import polygonClipping, { type Geom, type MultiPolygon, type Polygon } from 'polygon-clipping'
-import type { BatimentCompris, PlanAnnotation, PlanPoint } from '../api-types'
+import type { PlanAnnotation, PlanPoint } from '../api-types'
 import type { CategorieComptee } from '../base-cfc/comptages'
 import { aireDeLaForme, echelleDePage, natureDuTrace } from '../plan-quantites'
-import { dimensionsDesCotes, nomDuRepere } from './analyse-ia'
+import { nomDuRepere } from './analyse-ia'
 import { COMBLES, lireEtages, nomDuNiveau } from './etages'
 import { enAttente, estPdf, feuilleDe, multiplicateur } from './feuilles'
-import { rangDuNiveau } from './presentation'
+import { rangDuNiveau } from './niveaux'
 import { classificationDe, HAUTEUR_PAR_DEFAUT, nomDEtage, nomDeLAnnexe, type PlanPourQuantites } from './quantites'
+import { faienceDeLaPiece, type Faience } from './revetements'
 import { affectationParDefaut, type CategorieSia416 } from './sia416'
+import {
+  ALLEGE, au, baieDuRepere, DALLE, LARGEURS, LINTEAU, PORTES, SOUS_PLAFOND, type LectureMaquette,
+} from './baies'
 
-/** Épaisseur de la dalle, posée au pied de chaque niveau ; les murs partent de son dessus. */
-export const DALLE = 0.2
-/** Hauteur de l'allège et du linteau, depuis le sol fini. */
-export const ALLEGE = 0.9
-export const LINTEAU = 2.1
+export { ALLEGE, DALLE, LINTEAU, type LectureMaquette }
+
 /** Épaisseur prêtée à un mur tracé en longueur, et demi-mur qui élargit les pièces quand il manque l'emprise. */
 const MUR_TRACE = 0.2
 const DEMI_MUR = 0.15
 /** Jusqu'où une ouverture perce, de part et d'autre de son repère : assez pour traverser un mur de façade. */
 const PERCEMENT = 0.9
+/** Une cloison légère, posée entre deux pièces tracées bord à bord. */
+const CLOISON = 0.08
+/** Au-delà de cette épaisseur, un « mur » est un espace sans pièce tracée. */
+const MUR_EPAIS = 0.9
+/** Le mur qui borde un espace sans pièce tracée. */
+const BORD_DU_VIDE = 0.15
+/** La peau de faïence, posée contre le mur, au-delà d'une cloison s'il y en a une. */
+const FAIENCE = 0.015
+/** Deux pièces de séjour tracées bord à bord, sans porte entre elles, sont un même espace ouvert. */
+const PIECES_OUVERTES = /\b(cuisines?|kitchenette|sejours?|salons?|salle a manger|coin repas|living)\b/
+const CAVE = /\bcaves?\b/
+
 /**
  * Au-delà de ce recouvrement (intersection sur union), deux corps principaux
  * sont dessinés au même endroit de leur page : on garde cette place.
  */
 const MEME_PLACE = 0.5
-
-/** La largeur prêtée à chaque ouverture repérée, faute de cotes. */
-const LARGEURS: Partial<Record<CategorieComptee, number>> = {
-  porte_entree: 1.2, porte_paliere: 0.9, porte_interieure: 0.8, fenetre: 1.2,
-}
-const PORTES: CategorieComptee[] = ['porte_entree', 'porte_paliere', 'porte_interieure']
-/** Ce qui reste de mur entre le haut d'une baie et le plafond, au moins. */
-const SOUS_PLAFOND = 0.1
-/** Une hauteur au millimètre : les bandes de mur se coupent aux mêmes hauteurs, sans reste de calcul. */
-const au = (z: number) => Math.round(z * 1000) / 1000
-
-/** Le genre d'une baie : il dit d'où elle part (le sol, l'allège, le plafond). */
-type GenreDeBaie = 'fenetre' | 'porte-fenetre' | 'soupirail' | 'porte'
-
-/** Les cotes d'une baie faute de mieux : une fenêtre de 1,20 m de haut tient pile entre l'allège et le linteau. */
-const COTES_PAR_DEFAUT: Record<GenreDeBaie, { largeur: number; hauteur: number }> = {
-  fenetre: { largeur: 1.2, hauteur: LINTEAU - ALLEGE },
-  'porte-fenetre': { largeur: 1.2, hauteur: 2.2 },
-  soupirail: { largeur: 1, hauteur: 0.4 },
-  porte: { largeur: 0.9, hauteur: LINTEAU },
-}
-
-const sansAccents = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-
-/** Le genre d'une baie repérée, d'après sa catégorie et son nom (« Soupirail cave 1 », « Porte-fenêtre séjour »). */
-function genreDeBaie(categorie: CategorieComptee, nom: string): GenreDeBaie {
-  if (PORTES.includes(categorie)) return 'porte'
-  const t = sansAccents(nom)
-  if (/soupira/.test(t)) return 'soupirail'
-  if (/porte[- ]?fenetre/.test(t)) return 'porte-fenetre'
-  return 'fenetre'
-}
-
-/** Le genre d'une baie de la lecture d'ensemble (« fenêtre », « porte-fenêtre », « soupirail », « porte »). */
-function genreLu(genre: string | null): GenreDeBaie | null {
-  const t = sansAccents(genre ?? '')
-  if (/soupira/.test(t)) return 'soupirail'
-  if (/porte[- ]?fenetre/.test(t)) return 'porte-fenetre'
-  if (/porte/.test(t)) return 'porte'
-  if (/fenetre/.test(t)) return 'fenetre'
-  return null
-}
-
-/** Les cotes écrites dans un texte, où qu'elles soient : « Soupirail 100×40 », « 1.20 × 1.30 ». */
-function cotesDansLeTexte(texte: string | null | undefined): { largeur: number; hauteur: number } | null {
-  const m = texte?.match(/\d+(?:[.,]\d+)?\s*[×xX*]\s*\d+(?:[.,]\d+)?\s*(?:cm|m)?/)
-  return m ? dimensionsDesCotes(m[0]) : null
-}
-
-/** Ce que la lecture d'ensemble dit des niveaux et de leurs baies, et de ses corps (les annexes). */
-export type LectureMaquette = Pick<BatimentCompris, 'niveaux' | 'ouvertures'> & Partial<Pick<BatimentCompris, 'corps'>>
-
-/** L'orientation écrite dans un texte : « nord-est », « sud-ouest », « nord »… ; null sans orientation. */
-function orientationDe(texte: string): string | null {
-  const t = sansAccents(texte)
-  const m = t.match(/\b(nord|sud)[- ]?(est|ouest)\b/) ?? t.match(/\b(nord|sud|est|ouest)\b/)
-  return m ? (m[2] ? `${m[1]}-${m[2]}` : m[1]) : null
-}
-
-/** Une pièce d'eau a ses petites fenêtres : salle de bains, douche, WC. */
-const PIECE_D_EAU = /\b(salle de bains?|sdb|bains?|douche|wc|toilettes?)\b/
-
-/**
- * Les cotes d'une baie d'après la lecture d'ensemble : celles de son genre
- * à son niveau (hors parties courbes), sur sa façade si son libellé la dit,
- * les plus petites pour une pièce d'eau, sinon les plus fréquentes.
- */
-function cotesLues(
-  lecture: LectureMaquette | null, rang: number | null, genre: GenreDeBaie, libelle: string,
-): { largeur: number; hauteur: number } | null {
-  if (!lecture || rang == null) return null
-  const candidates = lecture.ouvertures.flatMap((o) => {
-    if (o.dansAngle || genreLu(o.genre) !== genre || o.niveau == null || rangDuNiveau(o.niveau) !== rang) return []
-    const cotes = cotesDansLeTexte(o.cotes)
-    return cotes ? [{ facade: orientationDe(o.facade ?? ''), n: Math.max(1, o.nombre), cotes }] : []
-  })
-  const facade = orientationDe(libelle)
-  const surSaFacade = facade ? candidates.filter((c) => c.facade === facade) : []
-  const choix = surSaFacade.length ? surSaFacade : candidates
-  if (!choix.length) return null
-  if (PIECE_D_EAU.test(sansAccents(libelle))) {
-    return choix.reduce((p, q) => (q.cotes.largeur * q.cotes.hauteur < p.cotes.largeur * p.cotes.hauteur ? q : p)).cotes
-  }
-  const parCotes = new Map<string, { n: number; cotes: { largeur: number; hauteur: number } }>()
-  for (const c of choix) {
-    const cle = `${c.cotes.largeur}×${c.cotes.hauteur}`
-    const x = parCotes.get(cle) ?? { n: 0, cotes: c.cotes }
-    x.n += c.n
-    parCotes.set(cle, x)
-  }
-  return [...parCotes.values()].sort((p, q) => q.n - p.n)[0].cotes
-}
 
 /** La hauteur d'étage d'un niveau, selon la lecture d'ensemble. */
 function hauteurLue(lecture: LectureMaquette | null, rang: number | null): number | null {
@@ -163,6 +92,8 @@ function altitudeLue(lecture: LectureMaquette | null, rang: number | null): numb
   const n = lecture?.niveaux.find((x) => x.altitude != null && rangDuNiveau(x.nom) === rang)
   return n?.altitude ?? (rang === 0 ? 0 : null)
 }
+
+const sansAccents = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 /** Une altitude signée écrite dans un texte : « (-0.86) », « +2,56 ». */
 const ALTITUDE = /([+\-\u2212])\s?(\d+(?:[.,]\d+)?)/g
@@ -228,20 +159,6 @@ function dansLaForme(p: Pt, forme: MultiPolygon): boolean {
 const distanceALaForme = (p: Pt, forme: MultiPolygon) =>
   Math.min(Infinity, ...forme.flat().flatMap((r) => (r as Pt[]).map((a, i) => distanceAuSegment(p, a, r[(i + 1) % r.length] as Pt))))
 
-/**
- * Où une baie se place dans la hauteur du niveau : une porte ou une
- * porte-fenêtre part du sol ; un soupirail se loge sous le plafond ; une
- * fenêtre pose son haut au linteau (plus haut si elle est grande), sur une
- * allège d'autant plus haute qu'elle est petite.
- */
-function hauteursDeBaie(genre: GenreDeBaie, hauteur: number, sol: number): { bas: number; haut: number } {
-  const plafond = sol - SOUS_PLAFOND
-  if (genre === 'porte' || genre === 'porte-fenetre') return { bas: 0, haut: au(Math.min(hauteur, plafond)) }
-  if (genre === 'soupirail') return { bas: au(Math.max(0, plafond - hauteur)), haut: au(plafond) }
-  const haut = au(Math.min(Math.max(LINTEAU, ALLEGE + hauteur), plafond))
-  return { bas: au(Math.max(0, haut - hauteur)), haut }
-}
-
 export type Pt = [number, number]
 
 export interface Piece3D {
@@ -254,6 +171,8 @@ export interface Piece3D {
   sia: CategorieSia416 | null
   /** L'ouvrage du diagnostic que la pièce mesure, s'il y en a un. */
   itemId: string | null
+  /** La faïence ou la crédence de ses murs, pour une pièce d'eau ou une cuisine. */
+  faience?: Pick<Faience, 'libelle' | 'surface' | 'bas' | 'haut'>
 }
 
 export interface Ouverture3D {
@@ -277,12 +196,39 @@ export interface Bande3D {
   forme: MultiPolygon
 }
 
+/** La faïence (ou la crédence) d'une pièce, posée contre ses murs. */
+export interface Faience3D {
+  pieceId: string
+  /** Le nom de la pièce. */
+  nom: string
+  /** « Faïence » ou « Crédence ». */
+  libelle: string
+  bas: number
+  haut: number
+  surface: number
+  bandes: Bande3D[]
+}
+
+/** Un espace sans pièce tracée : un sol, bordé d'un mur mince, à vérifier sur le plan. */
+export interface Vide3D {
+  forme: MultiPolygon
+  surface: number
+}
+
+/** Ce qu'un corps du bâtiment monte, en plus de sa dalle, ses murs, ses pièces et ses baies. */
+interface Garnitures {
+  /** Les cloisons de caves, en claire-voie ou en planches, montrées à part. */
+  cloisons?: Bande3D[]
+  vides?: Vide3D[]
+  faiences?: Faience3D[]
+}
+
 /**
  * Une annexe montée à part, à sa propre hauteur : un dépôt au niveau de la
  * cour, plus bas que le rez qu'il jouxte. Ses murs, ses pièces et ses baies
  * comptent depuis son sol fini à elle.
  */
-export interface Annexe3D {
+export interface Annexe3D extends Garnitures {
   nom: string
   /** Le décalage de son sol sur celui du niveau, en mètres : -0,86 pour un dépôt 86 cm plus bas. */
   dz: number
@@ -295,7 +241,7 @@ export interface Annexe3D {
 }
 
 /** Ce qu'une feuille donne à monter : la même pour chaque étage qu'elle représente. */
-export interface Feuille3D {
+export interface Feuille3D extends Garnitures {
   /** `planId#page` */
   cle: string
   nom: string
@@ -344,11 +290,24 @@ function rectangle(c: Pt, angle: number, largeur: number, profondeur: number): P
   ]]
 }
 
+/** Au micron : deux coins presque confondus (0,26 et 0,2599999999999998) font échouer les unions. */
+const auMicron = (v: number) => Math.round(v * 1e6) / 1e6
+
 /** Un segment épaissi, prolongé d'une demi-épaisseur à chaque bout pour que deux segments se rejoignent. */
 function segmentEpais(a: Pt, b: Pt, epaisseur: number): Polygon | null {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1])
   if (l < 1e-6) return null
-  return rectangle([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], Math.atan2(b[1] - a[1], b[0] - a[0]), l + epaisseur, epaisseur)
+  const r = rectangle([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], Math.atan2(b[1] - a[1], b[0] - a[0]), l + epaisseur, epaisseur)
+  return r.map((anneau) => anneau.map(([x, y]) => [auMicron(x), auMicron(y)] as Pt))
+}
+
+/** Le résultat d'un calcul de forme, ou `sinon` quand la forme est illisible. */
+function sur<T>(calcul: () => T, sinon: T): T {
+  try {
+    return calcul()
+  } catch {
+    return sinon
+  }
 }
 
 /** Le polygone élargi de `d` de chaque côté de ses bords, angles carrés. */
@@ -393,22 +352,30 @@ const deplacer = (m: MultiPolygon, dx: number, dy: number): MultiPolygon =>
 /** Une feuille montée, déplacée tout entière : dalle, murs, pièces et ouvertures. */
 function deplacerFeuille(f: Feuille3D, dx: number, dy: number): Feuille3D {
   const ici = ([x, y]: Pt): Pt => [x + dx, y + dy]
-  const corps = <C extends Pick<Feuille3D, 'dalle' | 'murs' | 'pieces' | 'ouvertures'>>(c: C): C => ({
+  const bandes = (bs: Bande3D[]) => bs.map((b) => ({ ...b, forme: deplacer(b.forme, dx, dy) }))
+  const corps = <C extends Pick<Feuille3D, 'dalle' | 'murs' | 'pieces' | 'ouvertures'> & Garnitures>(c: C): C => ({
     ...c,
     dalle: deplacer(c.dalle, dx, dy),
-    murs: c.murs.map((b) => ({ ...b, forme: deplacer(b.forme, dx, dy) })),
+    murs: bandes(c.murs),
     pieces: c.pieces.map((p) => ({ ...p, contour: p.contour.map(ici), trous: p.trous.map((t) => t.map(ici)) })),
     ouvertures: c.ouvertures.map((o) => ({ ...o, centre: ici(o.centre) })),
+    ...(c.cloisons ? { cloisons: bandes(c.cloisons) } : {}),
+    ...(c.vides ? { vides: c.vides.map((v) => ({ ...v, forme: deplacer(v.forme, dx, dy) })) } : {}),
+    ...(c.faiences ? { faiences: c.faiences.map((f) => ({ ...f, bandes: bandes(f.bandes) })) } : {}),
   })
   const g = corps(f)
   return f.annexes ? { ...g, annexes: f.annexes.map(corps) } : g
 }
 
-/** Les murs en bandes, d'une hauteur de baie à la suivante : chaque bande retire les baies qui la traversent. */
-function bandesDeMurs(murs: MultiPolygon, ouvertures: Ouverture3D[], sol: number): Bande3D[] {
+/**
+ * Les murs en bandes, d'une hauteur de baie à la suivante, de `depuis` à
+ * `sol` : chaque bande retire les baies qui la traversent.
+ */
+function bandesDeMurs(murs: MultiPolygon, ouvertures: Ouverture3D[], sol: number, depuis = 0): Bande3D[] {
+  if (!murs.length) return []
   const percement = (o: Ouverture3D) => rectangle(o.centre, o.angle, o.largeur, PERCEMENT * 2)
-  const coupes = [...new Set([0, sol, ...ouvertures.flatMap((o) => [o.bas, o.haut])])]
-    .filter((z) => z >= 0 && z <= sol)
+  const coupes = [...new Set([depuis, sol, ...ouvertures.flatMap((o) => [o.bas, o.haut])])]
+    .filter((z) => z >= depuis && z <= sol)
     .sort((p, q) => p - q)
   const bandes: Bande3D[] = []
   for (let k = 0; k + 1 < coupes.length; k++) {
@@ -417,6 +384,84 @@ function bandesDeMurs(murs: MultiPolygon, ouvertures: Ouverture3D[], sol: number
     bandes.push({ bas, haut, forme: traversent.length ? polygonClipping.difference(murs, ...traversent) : murs })
   }
   return bandes
+}
+
+/** Les bords d'une forme, épaissis de `r` de chaque côté. */
+function bordsEpaissis(m: MultiPolygon, r: number): Polygon[] {
+  return m.flat().flatMap((anneau) => (anneau as Pt[]).map((p, i, a) => segmentEpais(p, a[(i + 1) % a.length], 2 * r))).filter((x): x is Polygon => !!x)
+}
+
+/** La forme rognée de `r` sur tous ses bords. */
+function rogner(m: MultiPolygon, r: number): MultiPolygon {
+  const b = bordsEpaissis(m, r)
+  return b.length ? polygonClipping.difference(m, ...b) : m
+}
+
+/**
+ * Les espaces sans pièce tracée, dans la masse des murs : ce qui y est plus
+ * épais que MUR_EPAIS (un palier, un sas qu'on n'a pas tracés), sur 1 m² au
+ * moins. Ouverture morphologique : la masse rognée de la demi-épaisseur, puis
+ * regonflée d'autant.
+ */
+function espacesSansPiece(murs: MultiPolygon): MultiPolygon {
+  try {
+    const r = MUR_EPAIS / 2
+    const noyau = rogner(murs, r)
+    if (surfaceDe(noyau) < 1e-3) return []
+    const b = bordsEpaissis(noyau, r)
+    const regonfle = polygonClipping.intersection(b.length ? polygonClipping.union(noyau, ...b) : noyau, murs)
+    return regonfle.filter((poly) => surfaceDe([poly]) >= 1)
+  } catch {
+    return []
+  }
+}
+
+/** Les cloisons entre pièces tracées bord à bord ; `cave` pour celles qui ferment une cave. */
+function cloisonsEntrePieces(pieces: { nom: string; poly: Polygon }[], portes: Pt[]): { forme: MultiPolygon; cave: boolean }[] {
+  const boites = pieces.map(({ poly }) => {
+    const xs = poly[0].map((q) => q[0]), ys = poly[0].map((q) => q[1])
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }
+  })
+  const elargies = pieces.map(({ poly }) => sur<Geom | null>(() => elargir(poly[0] as Pt[], CLOISON / 2), null))
+  const r: { forme: MultiPolygon; cave: boolean }[] = []
+  for (let i = 0; i < pieces.length; i++) {
+    for (let j = i + 1; j < pieces.length; j++) {
+      const a = boites[i], b = boites[j]
+      if (a.x0 > b.x1 + CLOISON || b.x0 > a.x1 + CLOISON || a.y0 > b.y1 + CLOISON || b.y0 > a.y1 + CLOISON) continue
+      const ei = elargies[i], ej = elargies[j]
+      if (!ei || !ej) continue
+      try {
+        const zone = polygonClipping.intersection(ei, ej)
+        // Un contact d'au moins 25 cm ; deux pièces qui se recouvrent sont une erreur de tracé, pas une cloison.
+        if (surfaceDe(zone) < 0.25 * CLOISON) continue
+        if (surfaceDe(polygonClipping.intersection([pieces[i].poly[0]], [pieces[j].poly[0]])) > 0.5) continue
+        const ni = sansAccents(pieces[i].nom), nj = sansAccents(pieces[j].nom)
+        const ouvert = PIECES_OUVERTES.test(ni) && PIECES_OUVERTES.test(nj)
+        if (ouvert && !portes.some((p) => distanceALaForme(p, zone) < PERCEMENT || dansLaForme(p, zone))) continue
+        r.push({ forme: zone, cave: CAVE.test(ni) || CAVE.test(nj) })
+      } catch {
+        // Une forme illisible : pas de cloison plutôt qu'une maquette cassée.
+      }
+    }
+  }
+  return r
+}
+
+/**
+ * La faïence d'une pièce en volumes : une peau contre ses murs carrelés (au-delà
+ * d'une cloison s'il y en a une), de sa hauteur, baies découpées.
+ */
+function peauDeFaience(piece: Polygon, f: Faience, cloisons: MultiPolygon | null, ouvertures: Ouverture3D[]): Bande3D[] {
+  try {
+    const bords = f.murs.map(([a, b]) => segmentEpais(a, b, 2 * (CLOISON / 2 + FAIENCE))).filter((x): x is Polygon => !!x)
+    if (!bords.length) return []
+    let peau = polygonClipping.intersection([piece[0]], polygonClipping.union(bords[0], ...bords.slice(1)))
+    if (cloisons?.length) peau = polygonClipping.difference(peau, cloisons)
+    // Sans cloison, la peau prend toute l'épaisseur gardée ; contre le mur, seule sa face se voit.
+    return bandesDeMurs(peau, ouvertures, f.haut, f.bas)
+  } catch {
+    return []
+  }
 }
 
 /** Le milieu de l'encombrement d'une forme. */
@@ -486,9 +531,26 @@ function lireFeuille(
       ? emprises.map((a) => [anneau(a.points)] as Polygon)
       : polysPieces.map((p) => elargir(p[0], DEMI_MUR))
     const emprise = polygonClipping.union(bases[0], ...bases.slice(1), ...traces)
-    const murs = traces.length
+    const mursBruts = traces.length
       ? polygonClipping.union(polygonClipping.difference(emprise, lesPieces), ...traces)
       : polygonClipping.difference(emprise, lesPieces)
+
+    // Les espaces sans pièce tracée : un sol à vérifier, bordé d'un mur mince, plutôt qu'un bloc plein.
+    // Les cloisons entre pièces tracées bord à bord ; celles des caves à part, les autres avec les murs.
+    // Une forme illisible ici ne casse pas la feuille : elle se monte comme avant, sans ces garnitures.
+    const portes = validees.flatMap((a) => (a.type === 'repere' && a.repere && PORTES.includes(a.repere.categorie) && a.points[0] ? [m(a.points[0])] : []))
+    const { murs, vides, desCaves, toutesCloisons } = sur(() => {
+      const espaces = espacesSansPiece(mursBruts)
+      const vides = espaces.length ? rogner(espaces, BORD_DU_VIDE) : []
+      const cloisons = cloisonsEntrePieces(pieces.map((a, i) => ({ nom: (a.proposition?.libelle ?? a.text ?? '').trim(), poly: polysPieces[i] })), portes)
+      const unir = (xs: MultiPolygon[]): MultiPolygon | null => (xs.length ? polygonClipping.union(xs[0], ...xs.slice(1)) : null)
+      const desCaves = unir(cloisons.filter((c) => c.cave).map((c) => c.forme))
+      const legeres = cloisons.filter((c) => !c.cave).map((c) => c.forme)
+      let murs = vides.length ? polygonClipping.difference(mursBruts, vides) : mursBruts
+      if (legeres.length) murs = polygonClipping.union(murs, ...legeres)
+      if (desCaves) murs = polygonClipping.difference(murs, desCaves)
+      return { murs, vides, desCaves, toutesCloisons: unir(cloisons.map((c) => c.forme)) }
+    }, { murs: mursBruts, vides: [] as MultiPolygon, desCaves: null as MultiPolygon | null, toutesCloisons: null as MultiPolygon | null })
 
     // Le niveau, et sa hauteur : celle réglée sur la feuille, sinon celle des coupes (lecture d'ensemble), sinon celle du dossier.
     const rangs = lireEtages(x.niveau) ?? (() => {
@@ -531,32 +593,38 @@ function lireFeuille(
       return d[j] < PERCEMENT && d[j] < distanceALaForme(c, dalleDuNiveau) ? j : -1
     }
 
-    // Les ouvertures, dans la direction du bord le plus proche, chacune à sa hauteur.
-    const bords: Pt[][] = [...emprise.flat(), ...lesPieces.flat()]
+    // Les ouvertures, dans la direction du bord le plus proche, chacune à sa hauteur. Les bords de
+    // chaque pièce, pas de leur union : entre deux caves tracées bord à bord, le bord commun disparaîtrait.
+    const bords: Pt[][] = [...emprise.flat(), ...polysPieces.flat()]
     const ouvertures: Ouverture3D[] = []
     const ouverturesDesAnnexes: Ouverture3D[][] = separees.map(() => [])
     for (const a of validees) {
       const categorie = a.type === 'repere' ? a.repere?.categorie : undefined
       if (!categorie || !LARGEURS[categorie] || !a.points[0]) continue
       const centre = m(a.points[0])
-      const nomBaie = nomDuRepere(a)
-      const libelle = a.text ?? ''
-      const genre = genreDeBaie(categorie, libelle)
-      // Une porte intérieure n'est pas dans la lecture des façades : ses cotes viennent de son nom, sinon du défaut.
-      const lues = genre === 'porte' && categorie !== 'porte_entree' ? null : cotesLues(lecture, rang, genre, libelle)
-      const cotes = cotesDansLeTexte(libelle) ?? lues
-      const largeur = cotes?.largeur ?? (genre === 'porte' ? LARGEURS[categorie]! : COTES_PAR_DEFAUT[genre].largeur)
       const k = annexeDuPoint(centre)
-      const { bas, haut } = hauteursDeBaie(genre, cotes?.hauteur ?? COTES_PAR_DEFAUT[genre].hauteur, k >= 0 ? separees[k].hauteur : sol)
+      const baie = baieDuRepere(categorie, a.text ?? '', lecture, rang, k >= 0 ? separees[k].hauteur : sol)
+      if (!baie) continue
       ;(k >= 0 ? ouverturesDesAnnexes[k] : ouvertures).push({
-        id: a.id, nom: nomBaie, categorie, centre, angle: directionLaPlusProche(centre, bords), largeur,
-        porte: PORTES.includes(categorie), bas, haut,
+        id: a.id, nom: nomDuRepere(a), categorie, centre, angle: directionLaPlusProche(centre, bords), largeur: baie.largeur,
+        porte: baie.porte, bas: baie.bas, haut: baie.haut,
       })
     }
 
+    // Les pièces, et la faïence de celles qui en ont, contre leurs murs, baies de leur corps découpées.
+    const faiences: Faience3D[][] = [[], ...separees.map(() => [])]
     const pieces3d: Piece3D[] = pieces.map((a, i) => {
       const [contour, ...trous] = polysPieces[i]
       const nomPiece = (a.proposition?.libelle ?? a.text ?? '').trim() || `Pièce ${i + 1}`
+      const k = annexeDeLaPiece[i]
+      const baies = k >= 0 ? ouverturesDesAnnexes[k] : ouvertures
+      const f = faienceDeLaPiece(polysPieces[i] as Pt[][], nomPiece, baies, k >= 0 ? separees[k].hauteur : sol)
+      if (f) {
+        faiences[k + 1].push({
+          pieceId: a.id, nom: nomPiece, libelle: f.libelle, bas: f.bas, haut: f.haut, surface: f.surface,
+          bandes: peauDeFaience(polysPieces[i], f, toutesCloisons, baies),
+        })
+      }
       return {
         id: a.id,
         nom: nomPiece,
@@ -565,17 +633,31 @@ function lireFeuille(
         surface: aireDeLaForme(a) / (echelle * echelle),
         sia: a.sia416 ?? affectationParDefaut(nomPiece),
         itemId: a.itemId ?? null,
+        ...(f ? { faience: { libelle: f.libelle, surface: f.surface, bas: f.bas, haut: f.haut } } : {}),
       }
     })
+
+    // Les garnitures d'un corps : ses cloisons de caves, ses espaces sans pièce, ses faïences.
+    const garnitures = (dans: (x: MultiPolygon) => MultiPolygon, baies: Ouverture3D[], solDuCorps: number, fs: Faience3D[]): Garnitures => {
+      const caves = desCaves ? sur(() => dans(desCaves), []) : []
+      const sesVides = (vides.length ? sur(() => dans(vides), []) : []).map((poly) => ({ forme: [poly], surface: surfaceDe([poly]) })).filter((v) => v.surface >= 0.5)
+      return {
+        ...(caves.length ? { cloisons: sur(() => bandesDeMurs(caves, baies, solDuCorps), []) } : {}),
+        ...(sesVides.length ? { vides: sesVides } : {}),
+        ...(fs.length ? { faiences: fs } : {}),
+      }
+    }
+    const horsAnnexes = (x: MultiPolygon) => (horsDuNiveau ? polygonClipping.difference(x, horsDuNiveau) : x)
 
     const feuille: Feuille3D = {
       cle: `${plan.id}#${page}`,
       nom,
       hauteur,
       dalle: dalleDuNiveau,
-      murs: bandesDeMurs(horsDuNiveau ? polygonClipping.difference(murs, horsDuNiveau) : murs, ouvertures, sol),
+      murs: bandesDeMurs(horsAnnexes(murs), ouvertures, sol),
       pieces: pieces3d.filter((_, i) => annexeDeLaPiece[i] < 0),
       ouvertures,
+      ...garnitures(horsAnnexes, ouvertures, sol, faiences[0]),
       ...(separees.length ? {
         annexes: separees.map((s, k) => ({
           nom: s.nom,
@@ -585,6 +667,7 @@ function lireFeuille(
           murs: bandesDeMurs(polygonClipping.intersection(murs, s.seule), ouverturesDesAnnexes[k], s.hauteur),
           pieces: pieces3d.filter((_, i) => annexeDeLaPiece[i] === k),
           ouvertures: ouverturesDesAnnexes[k],
+          ...garnitures((x) => polygonClipping.intersection(x, s.seule), ouverturesDesAnnexes[k], s.hauteur, faiences[k + 1]),
         })),
       } : {}),
     }

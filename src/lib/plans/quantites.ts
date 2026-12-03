@@ -19,9 +19,10 @@
  * le panneau relie chaque chiffre à sa forme, dans les deux sens.
  *
  * Ce qu'on tire de chaque forme suit ce que les pros chiffrent : les parois
- * d'une pièce (peinture, cage d'escalier), la largeur d'une fenêtre (sa
- * tablette), le périmètre d'une emprise (pied de façade, échafaudage) et le
- * bord d'une toiture (acrotère, couvertine, ligne de vie).
+ * d'une pièce (peinture, cage d'escalier), la faïence d'une salle de bains
+ * ou d'un WC et la crédence d'une cuisine (revetements.ts), la largeur d'une
+ * fenêtre (sa tablette), le périmètre d'une emprise (pied de façade,
+ * échafaudage) et le bord d'une toiture (acrotère, couvertine, ligne de vie).
  *
  * Module pur, sans canevas ni réseau, pour être vérifiable par les tests.
  */
@@ -30,7 +31,10 @@ import { CATEGORIE, type CategorieComptee } from '../base-cfc/comptages'
 import { aireDeLaForme, airePolygone, echelleDePage, facteurDeDeveloppement, longueurPolyligne, natureDuTrace } from '../plan-quantites'
 import { COULEURS_CATEGORIE, COULEURS_PAR_TYPE, NOMS_TYPES_ZONE, nomDuRepere } from './analyse-ia'
 import { enAttente, estPdf, feuilleDe, multiplicateur, NOMS_VUES } from './feuilles'
+import { au, baieDuRepere, DALLE, LINTEAU, SOUS_PLAFOND, type LectureMaquette } from './baies'
 import { centreDeSurface, pointDansPolygone } from './formes'
+import { rangDuNiveau } from './niveaux'
+import { faienceDeLaPiece, type BaieDuMur } from './revetements'
 import type { UniteRecap } from './recapitulatif'
 import type { CategorieSia416, EntreeEtageSia416 } from './sia416'
 
@@ -317,6 +321,27 @@ export function panneauDesQuantites(jeu: PlanPourQuantites[], options: OptionsQu
 
   const corpsDe = rattachementAuxAnnexes(jeu, brutes, vueDe)
 
+  // Les portes et les fenêtres validées de chaque feuille, en mètres : la
+  // faïence d'une pièce en retire celles posées dans ses murs.
+  const lecture: LectureMaquette | null = jeu.find((x) => x.feuilles.batiment)?.feuilles.batiment?.donnees ?? null
+  const baiesParFeuille = new Map<string, BaieDuMur[]>()
+  const baiesDe = (x: Brute, hauteur: number): BaieDuMur[] => {
+    const k = `${x.planId}#${x.page}`
+    let liste = baiesParFeuille.get(k)
+    if (!liste) {
+      const sol = au(Math.max(LINTEAU + SOUS_PLAFOND, hauteur - DALLE))
+      const rang = rangDuNiveau(etagesConnus.get(k)?.nom ?? '')
+      liste = brutes.flatMap((o) => {
+        const categorie = o.a.repere?.categorie
+        if (o.planId !== x.planId || o.page !== x.page || o.aValider || o.nature !== 'comptage' || !categorie || !o.echelle || !o.a.points[0]) return []
+        const baie = baieDuRepere(categorie, o.a.text ?? '', lecture, rang, sol)
+        return baie ? [{ centre: [o.a.points[0].x / o.echelle, o.a.points[0].y / o.echelle] as [number, number], largeur: baie.largeur, bas: baie.bas, haut: baie.haut }] : []
+      })
+      baiesParFeuille.set(k, liste)
+    }
+    return liste
+  }
+
   // Les ouvertures validées de chaque façade : celles dont le centre tombe dedans, sur la même feuille.
   const ouverturesDe = (f: Brute): number => {
     let s = 0
@@ -342,6 +367,11 @@ export function panneauDesQuantites(jeu: PlanPourQuantites[], options: OptionsQu
         derivees.push(d('plinthes', 'Plinthes', tour / x.echelle, 'ml'))
         // Les parois, à la hauteur de l'étage : la peinture d'une pièce, les murs d'une cage d'escalier.
         derivees.push(d('parois', 'Parois', (tour / x.echelle) * hauteur, 'm²'))
+        // La faïence d'une salle de bains ou d'un WC, la crédence d'une cuisine, baies retirées.
+        const e = x.echelle
+        const anneaux = [a.points, ...(a.trous ?? [])].map((c) => c.map((p): [number, number] => [p.x / e, p.y / e]))
+        const f = faienceDeLaPiece(anneaux, nomDe(a, 0, 'pieces'), baiesDe(x, hauteur), au(Math.max(LINTEAU + SOUS_PLAFOND, hauteur - DALLE)))
+        if (f) derivees.push(d('faience', f.libelle, f.surface, 'm²'))
       }
       if (x.cle === 'fenetres' && x.nature === 'surface' && x.echelle && !estPorteFenetre(a)) {
         // La largeur de la baie, qui donne la tablette ; une fenêtre d'angle arrondi est vue de côté.
@@ -559,11 +589,19 @@ export function deriveesPonderees(cle: CleClassification, xs: { i: InstanceQ; mu
     .map((c) => d(`cat-${c}`, CATEGORIE[c].libelle, nombre((i) => i.categorie === c), 'pce'))
     .filter((x) => x.valeur > 0)
   switch (cle) {
-    case 'pieces':
+    case 'pieces': {
+      // Le carrelage, quand des pièces d'eau ou des cuisines sont tracées : leur faïence et leur sol.
+      const carrelees = (i: InstanceQ) => der(i, 'faience') != null
+      const faience = sum((i) => der(i, 'faience'))
+      const sols = sum((i) => (carrelees(i) ? surfaces(i) : 0))
       return [
         d('surface', 'Sol', sum(surfaces), 'm²'), d('plinthes', 'Plinthes', sum((i) => der(i, 'plinthes')), 'ml'),
         d('parois', 'Parois', sum((i) => der(i, 'parois')), 'm²'), d('nombre', 'Pièces', nombre(), 'pce'),
+        ...(xs.some(({ i }) => carrelees(i))
+          ? [d('faience', 'Faïences et crédences', faience, 'm²'), d('carrelage', 'Sols carrelés', sols, 'm²')]
+          : []),
       ]
+    }
     case 'facades':
       return [d('brute', 'Brute', sum(surfaces), 'm²'), d('ouvertures', 'Ouvertures', sum((i) => der(i, 'ouvertures')), 'm²'), d('nette', 'Nette', sum((i) => der(i, 'nette')), 'm²')]
     case 'fenetres':

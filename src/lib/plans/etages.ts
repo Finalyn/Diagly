@@ -13,7 +13,7 @@
  *
  * Module pur, pour être vérifiable par les tests.
  */
-import { rangDuNiveau } from './presentation'
+import { rangDuNiveau } from './niveaux'
 
 export const COMBLES = 50
 

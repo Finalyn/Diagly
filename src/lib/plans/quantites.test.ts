@@ -292,6 +292,60 @@ describe('ce que les pros chiffrent en plus', () => {
   })
 })
 
+describe('le carrelage des pièces d’eau et des cuisines', () => {
+  const baie = (page: number, categorie: CategorieComptee, x: number, y: number): PlanAnnotation => ({
+    id: `b${n++}`, type: 'repere', page, points: [{ x: x * 10, y: y * 10 }], repere: { categorie, numero: 1 },
+  })
+  // Une salle de bains de 2 × 2,5 m et sa porte de 80 cm, un WC de 1 × 1,5 m, une cuisine de 3 × 2 m, un séjour.
+  const jeuEau: PlanPourQuantites[] = [{
+    plan: {
+      id: 'e', name: 'Eau', mimeType: 'application/pdf', scalePxPerM: null,
+      annotations: [
+        ECHELLE,
+        rect(1, 12, 9, 'emprise'),
+        rect(1, 2, 2.5, 'piece', { text: 'Salle de bains' }, 1, 1), baie(1, 'porte_interieure', 2, 3.5),
+        rect(1, 1, 1.5, 'piece', { text: 'WC' }, 4, 1),
+        rect(1, 3, 2, 'piece', { text: 'Cuisine' }, 6, 1),
+        rect(1, 4, 4, 'piece', { text: 'Séjour' }, 1, 4),
+      ],
+    },
+    feuilles: { pages: { 1: { type: 'plan_etage', niveau: 'Rez' } } },
+  }]
+  const e = panneauDesQuantites(jeuEau, { hauteurDuDossier: 2.9 })
+  const pieces = e.classifications.find((c) => c.cle === 'pieces')!
+  const instance = (nom: string) => pieces.etages[0].instances.find((i) => i.nom === nom)!
+  const deLaPiece = (nom: string) => instance(nom).derivees.find((d) => d.cle === 'faience')
+
+  it('donne à chaque pièce d’eau sa faïence, et à la cuisine sa crédence', () => {
+    // 9 m de murs sur 2,10 m, la porte retirée ; le WC jusqu'à 1,20 m ; la crédence sur le mur de 3 m.
+    expect(deLaPiece('Salle de bains')).toMatchObject({ libelle: 'Faïence' })
+    expect(deLaPiece('Salle de bains')!.valeur).toBeCloseTo(9 * 2.1 - 0.8 * 2.1, 6)
+    expect(deLaPiece('WC')!.valeur).toBeCloseTo(5 * 1.2, 6)
+    expect(deLaPiece('Cuisine')).toMatchObject({ libelle: 'Crédence' })
+    expect(deLaPiece('Cuisine')!.valeur).toBeCloseTo(3 * 0.6, 6)
+    expect(deLaPiece('Séjour')).toBeUndefined()
+  })
+
+  it('totalise les faïences et les sols carrelés, et les porte au CFC', () => {
+    const total = (cle: string) => pieces.derivees.find((d) => d.cle === cle)!.valeur
+    expect(total('faience')).toBeCloseTo(17.22 + 6 + 1.8, 6)
+    expect(total('carrelage')).toBeCloseTo(5 + 1.5 + 6, 6)
+    const lignes = metreParCfc(e, null).flatMap((g) => g.lignes)
+    expect(lignes.find((l) => l.code === '281.6')).toMatchObject({ libelle: 'Carrelages de sols', unite: 'm²' })
+    expect(lignes.find((l) => l.code === '281.6')!.quantite).toBeCloseTo(12.5, 6)
+    expect(lignes.find((l) => l.code === '282.4')).toMatchObject({ libelle: 'Faïences et crédences', unite: 'm²' })
+    expect(lignes.find((l) => l.code === '282.4')!.quantite).toBeCloseTo(25.02, 6)
+  })
+
+  it('n’ajoute ni faïence ni sol carrelé quand aucune pièce ne se carrelle', () => {
+    const sec = panneauDesQuantites([{ ...jeuEau[0], plan: { ...jeuEau[0].plan, annotations: [ECHELLE, rect(1, 12, 9, 'emprise'), rect(1, 4, 4, 'piece', { text: 'Chambre' })] } }])
+    const cles = sec.classifications.find((c) => c.cle === 'pieces')!.derivees.map((d) => d.cle)
+    expect(cles).not.toContain('faience')
+    expect(cles).not.toContain('carrelage')
+    expect(metreParCfc(sec, null).flatMap((g) => g.lignes).some((l) => l.code === '281.6' || l.code === '282.4')).toBe(false)
+  })
+})
+
 describe('les garde-corps, les descentes et les tablettes', () => {
   const trait2 = (page: number, longueur: number, typeZone: TypeZoneIA): PlanAnnotation => ({
     id: `g${n++}`, type: 'measure', page, typeZone, points: [{ x: 0, y: 0 }, { x: longueur * 10, y: 0 }],

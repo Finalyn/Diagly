@@ -150,6 +150,9 @@ export function metreParCfc(p: Panneau, sia: Pick<Sia416, 'total'> | null): Grou
   ajouter({ code: '25', libelle: 'Appareils sanitaires', quantite: categorie(p, 'appareil_sanitaire'), unite: 'pce', source: 'Cuisines et sanitaires, repérés sur les plans' })
   ajouter({ code: '281', libelle: 'Revêtements de sols', quantite: total(p, 'pieces', 'surface'), unite: 'm²', source: 'Pièces, sols', detail: detailParEtage(p, 'pieces', 'surface', 'm²') })
   ajouter({ code: '281', libelle: 'Plinthes', quantite: total(p, 'pieces', 'plinthes'), unite: 'ml', source: 'Pièces, plinthes' })
+  // Le carrelage des pièces d'eau et des cuisines, mesuré sur leurs murs et leur sol (revetements.ts).
+  ajouter({ code: '281.6', libelle: 'Carrelages de sols', quantite: total(p, 'pieces', 'carrelage'), unite: 'm²', source: 'Pièces, sols carrelés (salles de bains, douches, WC, cuisines)', detail: detailParEtage(p, 'pieces', 'carrelage', 'm²') })
+  ajouter({ code: '282.4', libelle: 'Faïences et crédences', quantite: total(p, 'pieces', 'faience'), unite: 'm²', source: 'Pièces, faïences et crédences (bains et douches 2,10 m, WC 1,20 m, crédences 0,60 m, baies déduites)', detail: detailParEtage(p, 'pieces', 'faience', 'm²') })
   const communs = sommeInstances(p, 'pieces', (i) => COMMUNS.test(i.nom), (i) => derivee(i, 'parois'))
   ajouter({ code: '285', libelle: 'Peinture des murs', quantite: total(p, 'pieces', 'parois'), unite: 'm²', source: 'Pièces, parois (périmètre × hauteur d’étage)', detail: detailParEtage(p, 'pieces', 'parois', 'm²') })
   ajouter({ code: '285', libelle: 'dont murs des communs', quantite: communs, unite: 'm²', source: 'Parois de la cage d’escalier, des paliers et des halls' })

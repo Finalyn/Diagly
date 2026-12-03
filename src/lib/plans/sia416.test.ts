@@ -5,7 +5,7 @@ describe('l’affectation d’un local par son nom', () => {
   it.each([
     ['Séjour', 'SUP'], ['Logement A, Séjour, cuisine', 'SUP'], ['Chambre parents', 'SUP'], ['Cuisine', 'SUP'],
     ['Salle de bains', 'SUP'], ['Bain', 'SUP'], ['WC & douche', 'SUP'], ['Salle d’eau', 'SUP'],
-    ['Cave 3', 'SUS'], ['Buanderie', 'SUS'], ['Local à vélos', 'SUS'], ['Dépôt', 'SUS'], ['Abri PC', 'SUS'],
+    ['Cave 3', 'SUS'], ['Buanderie', 'SUS'], ['Local à vélos', 'SUS'], ['Local vélo', 'SUS'], ['Local pour les poussettes', 'SUS'], ['Dépôt', 'SUS'], ['Abri PC', 'SUS'],
     ['Hall d’entrée', 'SD'], ['Couloir', 'SD'], ['Dégagement', 'SD'], ['Cage d’escalier, palier', 'SD'], ['Palier', 'SD'],
     ['Chaufferie', 'SI'], ['Local technique', 'SI'], ['Gaine technique', 'SI'],
   ] as const)('« %s » va en %s', (nom, categorie) => {
