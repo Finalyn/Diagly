@@ -48,6 +48,13 @@ if (!existsSync(join(CIBLE, '.git'))) arreter(`dépôt de production introuvable
 if (sh('git status --porcelain', SOURCE)) arreter('le dépôt source a des modifications non commitées.')
 if (sh('git status --porcelain', CIBLE)) arreter(`le dépôt de production a des modifications : ${CIBLE}`)
 if (sh('git rev-parse --abbrev-ref HEAD', CIBLE) !== 'main') arreter('le dépôt de production doit être sur main.')
+// La clé des fonds de carte est inscrite dans le front au moment du build : sans
+// elle, chaque carte publiée porte « API KEY REQUIRED ». Elle vit dans .env.local,
+// qui n'est pas suivi : une copie de travail neuve ne l'a pas, il faut la recopier.
+const ENVS = ['.env.production.local', '.env.local', '.env.production', '.env']
+const cleCarto = process.env.VITE_CARTO_KEY ||
+  ENVS.some((f) => existsSync(join(SOURCE, f)) && /^VITE_CARTO_KEY=\S/m.test(readFileSync(join(SOURCE, f), 'utf8')))
+if (!cleCarto) arreter('VITE_CARTO_KEY manque (dans .env.local) : les cartes publiées porteraient « API KEY REQUIRED ».')
 
 const branche = sh('git rev-parse --abbrev-ref HEAD', SOURCE)
 const commit = sh('git rev-parse --short HEAD', SOURCE)
