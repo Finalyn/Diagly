@@ -62,7 +62,7 @@ export const NAV: { href: string; label: string; outils?: OutilNav[] }[] = [
 ]
 
 /** Le prix d'un diagnostic acheté à l'unité, en CHF. */
-export const PRIX_DIAGNOSTIC = 300
+export const PRIX_DIAGNOSTIC = 400
 
 /** Un abonnement : un prix par mois, des diagnostics compris, les suivants à prix réduit. */
 export interface Abonnement {
@@ -101,12 +101,12 @@ export const OFFRE_PRO_AFFICHEE = false
  * diagnostics par mois : le rang 0 vaut pour 1 par mois, le rang 1 pour 2, etc.
  * À partir de SEUIL_DEVIS diagnostics par mois, l'offre est sur devis.
  *
- * SEUL LE PREMIER PALIER (280 CHF POUR 1 PAR MOIS) A ÉTÉ DONNÉ PAR JACK. Les
- * suivants sont une proposition, à valider ou à remplacer avant toute mise en
- * ligne : 25 CHF de moins par diagnostic jusqu'à 5 par mois (180 CHF, le
- * niveau de l'ancien Pro, 890 CHF pour 5), puis 5 CHF de moins jusqu'à 9.
+ * 4 décembre 2026 (Jack) : le diagnostic à l'unité passe de 300 à 400 CHF, et
+ * toute la grille suit de la même hausse d'un tiers, arrondie à 5 CHF : elle
+ * allait de 280 à 160 CHF, elle va de 375 à 215 CHF. Les remises restent les
+ * mêmes en pourcentage.
  */
-export const PRIX_ABONNEMENT = [280, 255, 230, 205, 180, 175, 170, 165, 160]
+export const PRIX_ABONNEMENT = [375, 340, 305, 275, 240, 235, 225, 220, 215]
 export const SEUIL_DEVIS = PRIX_ABONNEMENT.length + 1
 
 /** La durée d'engagement d'un abonnement, en mois : il se souscrit pour un an. */

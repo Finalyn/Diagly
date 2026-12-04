@@ -12,10 +12,10 @@ describe("tarifs des commandes", () => {
   });
 
   it("donne le prix d'un diagnostic selon l'offre et la quantité", () => {
-    expect(prixUnitaire("UNITE", 1)).toBe(300);
-    expect(prixUnitaire("UNITE", MAX_UNITES)).toBe(300);
-    expect(prixUnitaire("PRO", 1)).toBe(280);
-    expect(prixUnitaire("PRO", 9)).toBe(160);
+    expect(prixUnitaire("UNITE", 1)).toBe(400);
+    expect(prixUnitaire("UNITE", MAX_UNITES)).toBe(400);
+    expect(prixUnitaire("PRO", 1)).toBe(375);
+    expect(prixUnitaire("PRO", 9)).toBe(215);
   });
 
   it("refuse ce qui ne se commande pas en ligne", () => {

@@ -8,13 +8,13 @@
  */
 
 /** Le prix d'un diagnostic acheté à l'unité, en CHF. */
-export const PRIX_DIAGNOSTIC = 300;
+export const PRIX_DIAGNOSTIC = 400;
 
 /**
  * L'abonnement Pro : le prix du diagnostic, en CHF, selon le nombre de
  * diagnostics par mois (rang 0 : 1 par mois). Au-delà, l'offre est sur devis.
  */
-export const PRIX_ABONNEMENT = [280, 255, 230, 205, 180, 175, 170, 165, 160];
+export const PRIX_ABONNEMENT = [375, 340, 305, 275, 240, 235, 225, 220, 215];
 
 /** Le plus grand nombre de diagnostics qu'une commande à l'unité peut porter. */
 export const MAX_UNITES = 20;
