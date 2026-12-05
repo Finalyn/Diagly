@@ -240,6 +240,36 @@ export type ResultatAnalyseServeur = {
 
 // ---------------- API surface ----------------
 
+/**
+ * Une lecture menée en tâche de fond côté serveur (une à plusieurs minutes) :
+ * l'envoi rend un numéro, puis on demande toutes les 3 s où elle en est. Pour
+ * l'appelant, rien ne change : une promesse du résultat final. Un signal
+ * abandonné arrête la lecture côté serveur aussi.
+ */
+async function suivreLaLecture<R>(
+  chemin: 'plans' | 'cecb',
+  depart: R & { enCours?: string },
+  signal: AbortSignal | undefined,
+  tropLong: string,
+): Promise<R> {
+  if (!depart.enCours) return depart
+  const id = depart.enCours
+  const arreter = () => { void request(`/api/demarrage/${chemin}/${id}`, { method: 'DELETE' }).catch(() => undefined) }
+  signal?.addEventListener('abort', arreter, { once: true })
+  try {
+    const limite = Date.now() + 15 * 60_000
+    while (Date.now() < limite) {
+      await new Promise((r) => setTimeout(r, 3000))
+      if (signal?.aborted) throw new DOMException('Lecture abandonnée', 'AbortError')
+      const etat = await request<R & { etat: 'en_cours' | 'prete' }>(`/api/demarrage/${chemin}/${id}`)
+      if (etat.etat === 'prete') return etat
+    }
+    throw new Error(tropLong)
+  } finally {
+    signal?.removeEventListener('abort', arreter)
+  }
+}
+
 export const api = {
   auth: {
     register: (body: { email: string; password: string; firstName?: string; lastName?: string; companyName?: string; phone?: string }) =>
@@ -657,27 +687,16 @@ export const api = {
     plans: async (files: File[], signal?: AbortSignal) => {
       type Resultat = { configured: boolean; tronque?: boolean; refus?: boolean; lecture?: import('./api-types').LecturePlans | null }
       const depart = await envoyerFichiers<Resultat & { enCours?: string }>('/api/demarrage/plans', files)
-      if (!depart.enCours) return depart
-      const id = depart.enCours
-      const arreter = () => { void request(`/api/demarrage/plans/${id}`, { method: 'DELETE' }).catch(() => undefined) }
-      signal?.addEventListener('abort', arreter, { once: true })
-      try {
-        const limite = Date.now() + 15 * 60_000
-        while (Date.now() < limite) {
-          await new Promise((r) => setTimeout(r, 3000))
-          if (signal?.aborted) throw new DOMException('Lecture abandonnée', 'AbortError')
-          const etat = await request<Resultat & { etat: 'en_cours' | 'prete' }>(`/api/demarrage/plans/${id}`)
-          if (etat.etat === 'prete') return etat
-        }
-        throw new Error('La lecture des plans prend trop de temps. Réessayez avec moins de pages.')
-      } finally {
-        signal?.removeEventListener('abort', arreter)
-      }
+      return suivreLaLecture('plans', depart, signal, 'La lecture des plans prend trop de temps. Réessayez avec moins de pages.')
     },
     document: (file: File) =>
       envoyerFichier<{ configured: boolean; tronque?: boolean; lecture?: import('./api-types').LectureDocument | null }>('/api/demarrage/document', file),
-    cecb: (file: File) =>
-      envoyerFichier<{ configured: boolean; tronque?: boolean; lecture?: import('./api-types').LectureCecb | null }>('/api/demarrage/cecb', file),
+    /** Un rapport de conseil CECB Plus se lit en plusieurs minutes : en tâche de fond, comme les plans. */
+    cecb: async (file: File, signal?: AbortSignal) => {
+      type Resultat = { configured: boolean; tronque?: boolean; refus?: boolean; lecture?: import('./api-types').LectureCecb | null }
+      const depart = await envoyerFichier<Resultat & { enCours?: string }>('/api/demarrage/cecb', file)
+      return suivreLaLecture('cecb', depart, signal, 'La lecture du certificat prend trop de temps. Réessayez.')
+    },
   },
   /** Organisation de la visite d'un dossier : interlocuteurs, rendez-vous, mails. */
   visite: {

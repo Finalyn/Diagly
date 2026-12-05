@@ -24,8 +24,12 @@ import { api, ApiError } from '@/lib/api'
 import { useBaseCfc } from '@/lib/base-cfc/requete'
 import { buildingTypeLabels } from '@/data/mock'
 import { cn } from '@/lib/utils'
-import type { ApiBaseCfc, BatimentLu, ElementState, LectureCecb, LectureDocument } from '@/lib/api-types'
-import { AVERTISSEMENT_VALEURS_PUBLIQUES, lettreDeClasse, type ImportPret, type SourceImport } from '@/lib/demarrage'
+import type { ApiBaseCfc, BatimentLu, ElementState, LectureCecb, LectureDocument, ModeMesureCecb, VarianteCecbLue } from '@/lib/api-types'
+import {
+  AVERTISSEMENT_VALEURS_PUBLIQUES, aUneAmelioration, chaineDeVariantes, lettreDeClasse,
+  type ImportPret, type ReleveRetenu, type SourceImport,
+} from '@/lib/demarrage'
+import { ouvrageDeLArticle } from '@/lib/base-cfc/pont'
 import { MENTION_CECB } from '@/lib/marque-cecb'
 
 /** « zero » garde son nom d'origine : c'est le départ par les valeurs publiques ou personnelles. */
@@ -65,9 +69,9 @@ const CHOIX: Choix[] = [
     action: 'Choisir le fichier',
   },
   {
-    id: 'cecb', icone: Zap, titre: 'Partir d’un certificat énergétique',
+    id: 'cecb', icone: Zap, titre: 'Ajout via CECB Plus',
     texte: 'Le certificat énergétique cantonal (CECB®) du bâtiment, en PDF.',
-    detail: 'Le bâtiment, l’étiquette énergétique et les éléments visés par les mesures recommandées.',
+    detail: 'Le bâtiment, l’étiquette énergétique et les éléments visés par les mesures. D’un rapport de conseil CECB Plus, vous choisissez la variante : ses mesures deviennent les relevés, les autres variantes des variantes du dossier.',
     action: 'Choisir le fichier',
   },
 ]
@@ -144,7 +148,11 @@ export function ImportFichier({ source, onRetour, onPret }: { source: SourceImpo
       if (source === 'cecb') {
         const r = await api.demarrage.cecb(file)
         if (!r.configured) throw new Error('La lecture par l’assistant n’est pas activée sur ce serveur.')
-        if (!r.lecture) throw new Error('Le certificat n’a pas pu être lu. Vérifiez qu’il s’agit d’un PDF lisible, et non d’un scan flou.')
+        if (!r.lecture) {
+          throw new Error(r.tronque
+            ? 'Le rapport est trop long pour être lu en une fois. Retirez les annexes qui ne décrivent ni le bâtiment ni les variantes.'
+            : 'Le certificat n’a pas pu être lu. Vérifiez qu’il s’agit d’un PDF lisible, et non d’un scan flou.')
+        }
         if (!r.lecture.estUnCertificat) throw new Error('Ce PDF ne ressemble pas à un certificat énergétique.')
         setLecture({ source: 'cecb', fichier: file.name, data: r.lecture })
       } else {
@@ -167,10 +175,10 @@ export function ImportFichier({ source, onRetour, onPret }: { source: SourceImpo
   return (
     <Card className="overflow-hidden">
       <CardHeader className="space-y-0 border-b border-black/[0.06] px-5 py-3.5">
-        <CardTitle className="text-base">{source === 'cecb' ? 'Partir d’un certificat énergétique' : 'Importer un document'}</CardTitle>
+        <CardTitle className="text-base">{source === 'cecb' ? 'Ajout via CECB Plus' : 'Importer un document'}</CardTitle>
         <p className="mt-0.5 text-sm text-muted-foreground">
           {source === 'cecb'
-            ? 'Le certificat énergétique cantonal (CECB®), en PDF. Le bâtiment, l’étiquette et les mesures recommandées sont repris.'
+            ? 'Le certificat énergétique cantonal (CECB®) ou le rapport de conseil CECB Plus, en PDF. Le bâtiment, l’étiquette et les mesures sont repris.'
             : 'Ancien rapport, relevé Excel, état des lieux Word ou PDF. Le bâtiment et les éléments décrits sont repris.'}
         </p>
       </CardHeader>
@@ -186,7 +194,11 @@ export function ImportFichier({ source, onRetour, onPret }: { source: SourceImpo
             <>
               <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
               <p className="mt-3 text-sm font-medium">Lecture de « {enCours} »</p>
-              <p className="mt-1 text-xs text-muted-foreground">L’assistant Diagly lit le document et le rapproche de votre base. Quelques secondes, parfois une minute.</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {source === 'cecb'
+                  ? 'L’assistant Diagly lit le certificat et le rapproche de votre base. Un rapport de conseil CECB Plus demande plusieurs minutes : vous pouvez rester sur cette page.'
+                  : 'L’assistant Diagly lit le document et le rapproche de votre base. Quelques secondes, parfois une minute.'}
+              </p>
             </>
           ) : (
             <>
@@ -230,7 +242,22 @@ interface Ligne {
   etat: ElementState | ''
   garder: boolean
   priorite?: string | null
+  /** Rapport de conseil : la variante qui introduit la mesure, et la mesure. */
+  variante?: string
+  mesureId?: string
+  mode?: ModeMesureCecb
+  quantite?: number | null
+  unite?: 'm2' | 'ml' | 'pce' | null
+  element?: string | null
+  cout?: number | null
 }
+
+const enReleve = (l: Ligne): ReleveRetenu => ({
+  articleId: l.articleId, etapeNumero: l.etapeNumero!, etat: l.etat || null, remarque: l.remarque, annee: l.annee,
+  source: l.source,
+  ...(l.mesureId ? { mesureId: l.mesureId, mode: l.mode, quantite: l.quantite ?? null, unite: l.unite ?? null } : {}),
+})
+const chf = (n: number) => `${Math.round(n).toLocaleString('fr-CH')} CHF`
 
 function champsBatiment(b: BatimentLu): [string, string][] {
   const l: [string, string | number | null | undefined][] = [
@@ -261,15 +288,43 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
         articleId: e.articleId ?? '', etapeNumero: e.etapeNumero, etat: e.etat ?? '', garder: !!e.articleId,
       }))
     }
+    if (lecture.data.variantes?.length) {
+      // Toutes les mesures de toutes les variantes : celles de la variante
+      // retenue s'affichent, les corrections valent aussi pour les autres.
+      let cle = 0
+      return lecture.data.variantes.flatMap((v) => v.mesures.map((m) => ({
+        cle: cle++, source: m.label, remarque: m.remarque, annee: m.annee,
+        articleId: m.articleId ?? '', etapeNumero: m.etapeNumero,
+        // Remplacer quand même suppose un élément vu sain : bon, s'il n'est pas dit.
+        etat: m.mode === 'MAUVAIS' ? 'MAUVAIS' as const : m.etat ?? (m.mode === 'REMPLACEMENT' ? 'BON' as const : ''),
+        garder: !!m.articleId,
+        variante: v.code, mesureId: m.id,
+        // Un élément mauvais qu'on remplace, c'est l'état mauvais tout court.
+        mode: m.mode === 'REMPLACEMENT' && m.etat === 'MAUVAIS' ? 'MAUVAIS' as const : m.mode, quantite: m.quantite, unite: m.unite, element: m.element, cout: m.cout,
+      })))
+    }
     return lecture.data.mesures.map((m, i) => ({
       cle: i, source: m.label, remarque: null, annee: null, priorite: m.priorite,
       articleId: m.articleId ?? '', etapeNumero: m.etapeNumero, etat: '', garder: !!m.articleId,
     }))
   })
+  const variantes = useMemo(() => (lecture.source === 'cecb' ? lecture.data.variantes ?? [] : []), [lecture])
+  const conseil = variantes.length > 0
+  // Aucune variante n'est retenue d'office : c'est le choix du diagnostiqueur.
+  const [retenue, setRetenue] = useState<string | null>(variantes.length === 1 ? variantes[0].code : null)
+  const chaine = useMemo(() => (retenue ? chaineDeVariantes(variantes, retenue) : []), [variantes, retenue])
+  // Les autres variantes à créer en variantes du dossier : d'office, celles qui
+  // vont plus loin que la retenue (elles la reprennent).
+  const [aCreer, setACreer] = useState<Set<string>>(new Set())
+  const retenir = (code: string) => {
+    setRetenue(code)
+    setACreer(new Set(variantes.filter((v) => v.code !== code && chaineDeVariantes(variantes, v.code).includes(code)).map((v) => v.code)))
+  }
   const poser = (cle: number, p: Partial<Ligne>) => setLignes((l) => l.map((x) => (x.cle === cle ? { ...x, ...p } : x)))
 
   const articles = useMemo(() => [...(base?.articles ?? [])].filter((a) => a.actif).sort((a, b) => a.cfcCode.localeCompare(b.cfcCode, 'fr', { numeric: true })), [base])
-  const retenues = lignes.filter((l) => l.garder && l.articleId && l.etapeNumero)
+  const visibles = conseil ? lignes.filter((l) => l.variante && chaine.includes(l.variante)) : lignes
+  const retenues = visibles.filter((l) => l.garder && l.articleId && l.etapeNumero)
   const champs = champsBatiment(lecture.data.batiment)
   const confiance = lecture.data.confiance
 
@@ -280,11 +335,24 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
     energie: lecture.source === 'cecb' ? lecture.data.energie : null,
     mesures: lecture.source === 'cecb' ? lecture.data.mesures.map((m) => ({ label: m.label, priorite: m.priorite })) : [],
     confiance,
-    releves: retenues.map((l) => ({
-      articleId: l.articleId, etapeNumero: l.etapeNumero!, etat: l.etat || null, remarque: l.remarque, annee: l.annee,
-      source: l.source,
-    })),
+    releves: retenues.map(enReleve),
+    entrees: lecture.source === 'cecb' && (lecture.data.entrees?.length ?? 0) > 1 ? lecture.data.entrees : undefined,
+    conseil: conseil && retenue ? {
+      retenue: { code: retenue, nom: variantes.find((v) => v.code === retenue)?.nom ?? `Variante ${retenue}` },
+      variantes,
+      aCreer: variantes.filter((v) => aCreer.has(v.code)).map((v) => {
+        const sienne = chaineDeVariantes(variantes, v.code)
+        return {
+          code: v.code, nom: v.nom,
+          description: [v.description, resumeDeVariante(v)].filter(Boolean).join(' '),
+          mesures: lignes.filter((l) => l.variante && sienne.includes(l.variante) && l.garder && l.articleId && l.etapeNumero).map(enReleve),
+        }
+      }),
+      remarques: lecture.source === 'cecb' ? lecture.data.remarques ?? [] : [],
+    } : undefined,
   })
+  const remarques = lecture.source === 'cecb' ? lecture.data.remarques ?? [] : []
+  const entrees = lecture.source === 'cecb' ? lecture.data.entrees ?? [] : []
 
   return (
     <div className="space-y-4">
@@ -317,15 +385,48 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
             <p className="mt-2 text-xs text-muted-foreground">Ces valeurs pré-remplissent le formulaire, où vous les corrigez. En y choisissant l’adresse dans la liste proposée, les registres fédéraux complètent le reste.</p>
           </section>
 
+          {entrees.length > 1 && (
+            <section className="border-t border-black/[0.06] pt-5">
+              <h3 className="mb-2 text-sm font-semibold">{entrees.length} entrées</h3>
+              <ul className="space-y-1 text-sm">
+                {entrees.map((e, i) => (
+                  <li key={i} className="flex justify-between gap-3 border-b border-black/[0.05] py-1.5">
+                    <span>{e.adresse ?? <span className="text-muted-foreground">Adresse à compléter</span>}</span>
+                    {e.egid && <span className="text-muted-foreground">EGID {e.egid}</span>}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-muted-foreground">Un seul bâtiment : un relevé pour l’ensemble, une exception par entrée qui diffère.</p>
+            </section>
+          )}
+
           {lecture.source === 'cecb' && <EtiquetteLue energie={lecture.data.energie} />}
+
+          {remarques.length > 0 && (
+            <section className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <p className="flex items-center gap-1.5 font-medium"><AlertTriangle className="h-4 w-4 text-amber-600" />À vérifier dans le rapport</p>
+              <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs leading-relaxed">
+                {remarques.map((r, i) => <li key={i}>{r}</li>)}
+              </ul>
+            </section>
+          )}
         </CardContent>
       </Card>
 
+      {conseil && (
+        <ChoixVariante variantes={variantes} retenue={retenue} onRetenir={retenir} aCreer={aCreer}
+          onBasculer={(code) => setACreer((s) => { const n = new Set(s); if (n.has(code)) n.delete(code); else n.add(code); return n })} />
+      )}
+
+      {(!conseil || retenue) && <>
+
       <Card className="overflow-hidden">
         <CardHeader className="space-y-0 border-b border-black/[0.06] px-5 py-3.5">
-          <CardTitle className="text-base">{lecture.source === 'cecb' ? 'Éléments visés par les mesures' : 'Éléments relevés'}</CardTitle>
+          <CardTitle className="text-base">{conseil ? `Mesures de la variante ${retenue}` : lecture.source === 'cecb' ? 'Éléments visés par les mesures' : 'Éléments relevés'}</CardTitle>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {lecture.source === 'cecb'
+            {conseil
+              ? 'Chaque mesure devient un relevé. Mauvais : l’élément est dégradé ou non isolé. Remplacer quand même : il est sain, l’état constaté reste au rapport. Amélioration : isolation, raccordement au chauffage à distance. Les éléments que la variante ne touche pas ne sont pas relevés.'
+              : lecture.source === 'cecb'
               ? 'Chaque mesure recommandée désigne un élément existant. Il entre dans le diagnostic sans état, à vérifier sur place.'
               : 'Chaque élément devient un relevé du diagnostic, avec l’état indiqué par le document. Corrigez l’article ou l’état si besoin.'}
           </p>
@@ -333,25 +434,31 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
         <CardContent className="p-0">
           {baseQuery.isLoading ? (
             <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" /></div>
-          ) : lignes.length === 0 ? (
+          ) : visibles.length === 0 ? (
             <p className="px-5 py-8 text-center text-sm text-muted-foreground">Aucun élément trouvé dans le document.</p>
           ) : (
             <div className="divide-y divide-black/[0.05]">
-              {lignes.map((l) => (
+              {visibles.map((l) => (
                 <LigneElement key={l.cle} ligne={l} base={base} articles={articles} cecb={lecture.source === 'cecb'} onChange={(p) => poser(l.cle, p)} />
               ))}
             </div>
           )}
         </CardContent>
       </Card>
+      </>}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          {retenues.length
-            ? `${retenues.length} relevé${retenues.length > 1 ? 's' : ''} seront créés avec le diagnostic.`
-            : 'Aucun relevé ne sera créé : seul le bâtiment est repris.'}
+          {conseil && !retenue
+            ? 'Choisissez la variante du rapport de conseil à reprendre.'
+            : [
+                retenues.length
+                  ? `${retenues.length} mesure${retenues.length > 1 ? 's' : ''} deviendront des relevés du diagnostic.`
+                  : 'Aucun relevé ne sera créé : seul le bâtiment est repris.',
+                aCreer.size ? `${aCreer.size} variante${aCreer.size > 1 ? 's' : ''} du dossier ${aCreer.size > 1 ? 'seront créées' : 'sera créée'}.` : '',
+              ].filter(Boolean).join(' ')}
         </p>
-        <Button onClick={valider}>
+        <Button onClick={valider} disabled={conseil && !retenue}>
           Continuer avec ces données<ArrowRight className="h-4 w-4" />
         </Button>
       </div>
@@ -365,13 +472,19 @@ function LigneElement({ ligne: l, base, articles, cecb, onChange }: {
   const article = base?.articles.find((a) => a.id === l.articleId)
   const etapes = (article?.etapes ?? []).map((e) => ({ numero: e.etapeNumero, nom: base?.etapes.find((x) => x.numero === e.etapeNumero)?.nom ?? `Étape ${e.etapeNumero}` }))
   return (
-    <div className={cn('grid gap-3 px-5 py-3.5 md:grid-cols-[24px_minmax(0,1.1fr)_minmax(0,1.4fr)_150px] md:items-center', !l.garder && 'bg-neutral-50/60')}>
+    <div className={cn('grid gap-3 px-5 py-3.5 md:items-center', l.mode ? 'md:grid-cols-[24px_minmax(0,1.1fr)_minmax(0,1.3fr)_190px]' : 'md:grid-cols-[24px_minmax(0,1.1fr)_minmax(0,1.4fr)_150px]', !l.garder && 'bg-neutral-50/60')}>
       <input type="checkbox" checked={l.garder} disabled={!l.articleId}
         onChange={(e) => onChange({ garder: e.target.checked })} className="h-4 w-4 accent-blue-600" aria-label="Reprendre cet élément" />
       <div className="min-w-0">
         <p className={cn('text-sm font-medium', !l.garder && 'text-muted-foreground')}>{l.source}</p>
-        {(l.remarque || l.priorite) && (
-          <p className="text-xs text-muted-foreground">{[l.priorite && `Priorité ${l.priorite}`, l.remarque].filter(Boolean).join(' · ')}</p>
+        {(l.remarque || l.priorite || l.element || l.quantite != null) && (
+          <p className="text-xs text-muted-foreground">{[
+            l.priorite && `Priorité ${l.priorite}`,
+            l.element,
+            l.quantite != null && `${l.quantite.toLocaleString('fr-CH')} ${l.unite === 'm2' ? 'm²' : l.unite ?? ''}`.trim(),
+            l.cout != null && `${chf(l.cout)} au rapport`,
+            l.remarque,
+          ].filter(Boolean).join(' · ')}</p>
         )}
         {!l.articleId && <p className="text-xs text-amber-700">Pas d’article correspondant : choisissez-en un pour le reprendre.</p>}
       </div>
@@ -388,11 +501,103 @@ function LigneElement({ ligne: l, base, articles, cecb, onChange }: {
           {etapes.map((e) => <option key={e.numero} value={e.numero}>{e.nom}</option>)}
         </Select>
       </div>
-      {cecb ? (
+      {l.mode ? (
+        <TraitementMesure ligne={l} ameliorable={aUneAmelioration(article ? ouvrageDeLArticle(article, l.etapeNumero) : null)} onChange={onChange} />
+      ) : cecb ? (
         <p className="text-xs text-muted-foreground md:text-right">À vérifier sur place</p>
       ) : (
         <Select value={l.etat} onChange={(e) => onChange({ etat: e.target.value as ElementState | '' })} className="h-9 text-xs">
           {ETATS.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}
+        </Select>
+      )}
+    </div>
+  )
+}
+
+/** Coût, subventions et classes d'une variante, en une phrase. */
+function resumeDeVariante(v: VarianteCecbLue) {
+  const classes = [v.classeEnveloppe && `enveloppe ${lettreDeClasse(v.classeEnveloppe)}`, v.classeGlobale && `globale ${lettreDeClasse(v.classeGlobale)}`, v.classeCo2 && `CO₂ ${lettreDeClasse(v.classeCo2)}`].filter(Boolean)
+  return [
+    v.cout != null && `Coût au rapport de conseil : ${chf(v.cout)}${v.subventions ? `, subventions ${chf(v.subventions)}` : ''}.`,
+    classes.length > 0 && `Classes après travaux : ${classes.join(', ')}.`,
+  ].filter(Boolean).join(' ')
+}
+
+/**
+ * Le choix de la variante du rapport de conseil. Ses mesures, et celles des
+ * variantes qu'elle reprend, deviennent les relevés ; les autres variantes
+ * peuvent devenir des variantes du dossier, qui ne portent que leurs écarts.
+ */
+function ChoixVariante({ variantes, retenue, onRetenir, aCreer, onBasculer }: {
+  variantes: VarianteCecbLue[]; retenue: string | null; onRetenir: (code: string) => void
+  aCreer: Set<string>; onBasculer: (code: string) => void
+}) {
+  const autres = retenue ? variantes.filter((v) => v.code !== retenue) : []
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader className="space-y-0 border-b border-black/[0.06] px-5 py-3.5">
+        <CardTitle className="text-base">Variante du rapport de conseil</CardTitle>
+        <p className="mt-0.5 text-sm text-muted-foreground">Choisissez la variante que le diagnostic reprend. Ses mesures pré-remplissent les relevés.</p>
+      </CardHeader>
+      <CardContent className="space-y-2 p-5">
+        {variantes.map((v) => (
+          <label key={v.code} className={cn('flex cursor-pointer gap-3 rounded-xl border px-4 py-3 transition-colors',
+            retenue === v.code ? 'border-[#0167EA]/40 bg-[#0167EA]/[0.04]' : 'border-black/[0.08] hover:border-blue-200')}>
+            <input type="radio" name="variante-cecb" checked={retenue === v.code} onChange={() => onRetenir(v.code)} className="mt-1 h-4 w-4 accent-blue-600" />
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="text-sm font-medium">{v.nom}{v.reprend && <span className="font-normal text-muted-foreground"> · reprend la variante {v.reprend}</span>}</span>
+                {v.cout != null && <span className="text-sm tabular-nums">{chf(v.cout)}</span>}
+              </span>
+              {v.description && <span className="mt-0.5 block text-xs text-muted-foreground">{v.description}</span>}
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {[`${v.mesures.length} mesure${v.mesures.length > 1 ? 's' : ''}${v.reprend ? ' en plus' : ''}`,
+                  [v.classeEnveloppe && `enveloppe ${lettreDeClasse(v.classeEnveloppe)}`, v.classeGlobale && `globale ${lettreDeClasse(v.classeGlobale)}`, v.classeCo2 && `CO₂ ${lettreDeClasse(v.classeCo2)}`].filter(Boolean).join(', '),
+                ].filter(Boolean).join(' · ')}
+              </span>
+            </span>
+          </label>
+        ))}
+        {autres.length > 0 && (
+          <div className="border-t border-black/[0.06] pt-3">
+            <p className="text-sm font-medium">Les autres variantes, en variantes du dossier</p>
+            <p className="mb-2 text-xs text-muted-foreground">Elles ne portent que leurs écarts avec la variante {retenue}, chiffrés sur votre base. Vous les retrouvez dans l’onglet Variantes.</p>
+            {autres.map((v) => (
+              <label key={v.code} className="flex items-center gap-2 py-1 text-sm">
+                <input type="checkbox" checked={aCreer.has(v.code)} onChange={() => onBasculer(v.code)} className="h-4 w-4 accent-blue-600" />
+                {v.nom}
+              </label>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+const MODES: { v: ModeMesureCecb; label: string }[] = [
+  { v: 'MAUVAIS', label: 'Mauvais' },
+  { v: 'REMPLACEMENT', label: 'Remplacer quand même' },
+  { v: 'AMELIORATION', label: 'Amélioration' },
+]
+
+/**
+ * Comment une mesure entre au diagnostic. Hors « Mauvais », l'état constaté
+ * reste au rapport : une chaudière de 2014 remplacée n'est pas en mauvais état.
+ */
+function TraitementMesure({ ligne: l, ameliorable, onChange }: { ligne: Ligne; ameliorable: boolean; onChange: (p: Partial<Ligne>) => void }) {
+  const mode = l.mode === 'AMELIORATION' && !ameliorable ? 'REMPLACEMENT' : l.mode!
+  return (
+    <div className="grid gap-1.5">
+      <Select value={mode} onChange={(e) => {
+        const m = e.target.value as ModeMesureCecb
+        onChange({ mode: m, etat: m === 'MAUVAIS' ? 'MAUVAIS' : m === 'REMPLACEMENT' && (!l.etat || l.etat === 'MAUVAIS') ? 'BON' : l.etat })
+      }} className="h-9 text-xs">
+        {MODES.filter((m) => m.v !== 'AMELIORATION' || ameliorable).map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
+      </Select>
+      {mode !== 'MAUVAIS' && (
+        <Select value={l.etat} onChange={(e) => onChange({ etat: e.target.value as ElementState | '' })} className="h-9 text-xs" aria-label="État constaté">
+          {ETATS.filter((s) => mode === 'AMELIORATION' || (s.v && s.v !== 'MAUVAIS')).map((s) => <option key={s.v} value={s.v}>{s.v ? `État : ${s.label.toLowerCase()}` : 'État : non évalué'}</option>)}
         </Select>
       )}
     </div>

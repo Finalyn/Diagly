@@ -279,7 +279,7 @@ export const ARTICLES: Article[] = [
         ],
       },
       {
-        titre: 'Partir d’un certificat énergétique dans Diagly',
+        titre: 'Ajout via CECB Plus dans Diagly',
         paragraphes: [
           'Dans Diagly, un certificat énergétique (CECB®) en PDF peut servir de point de départ : il pré-remplit le bâtiment et son étiquette, que vous relisez avant de créer le dossier. Les ouvrages existants qu’il décrit (une façade non isolée, une chaudière au mazout) deviennent des relevés à vérifier sur place.',
         ],

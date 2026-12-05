@@ -738,7 +738,7 @@ export const TUTORIELS: Tutoriel[] = [
     niveau: 'Débutant',
     prerequis: ['Le fichier en PDF, Word (.docx), Excel (.xlsx) ou CSV, 12 Mo au plus. Un certificat énergétique cantonal (CECB®) se fournit en PDF.'],
     etapes: [
-      { titre: 'Choisir le point de départ', detail: 'Cliquez sur Nouveau diagnostic, puis sur Importer un document ou sur Partir d’un certificat énergétique.', ecran: 'Nouveau diagnostic' },
+      { titre: 'Choisir le point de départ', detail: 'Cliquez sur Nouveau diagnostic, puis sur Importer un document ou sur Ajout via CECB Plus.', ecran: 'Nouveau diagnostic' },
       { titre: 'Déposer le fichier', detail: 'L’assistant Diagly le lit en quelques secondes. Un ancien format Office (.doc, .xls) est refusé : enregistrez-le en .docx, en .xlsx ou en PDF.' },
       { titre: 'Relire le bâtiment', detail: 'Adresse, année, logements, étages, surfaces : tout ce qui a été trouvé s’affiche, et pré-remplira le formulaire. Pour un certificat énergétique s’y ajoute l’étiquette énergétique, qui sera reprise dans le dossier.' },
       { titre: 'Relire les éléments', detail: 'Chaque élément trouvé est rattaché à un article de votre base, avec l’état indiqué par le document. Corrigez l’article ou l’état quand il le faut, et décochez ce que vous ne voulez pas reprendre. Un élément sans article correspondant reste de côté tant que vous n’en choisissez pas un.' },

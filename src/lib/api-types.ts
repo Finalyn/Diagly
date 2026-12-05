@@ -848,11 +848,61 @@ export interface EnergieLue {
   classEnvelope?: string | null; classGlobal?: string | null; refYear?: number | null; dateCertificat?: string | null
 }
 export interface MesureLue { label: string; priorite: string | null; articleId: string | null; etapeNumero: number | null }
+/**
+ * Comment une mesure d'une variante CECB entre au diagnostic :
+ * MAUVAIS, l'élément est dégradé ou non isolé ; REMPLACEMENT, il est bon mais
+ * la variante le change quand même ; AMELIORATION, la mesure est l'amélioration
+ * de l'article (isolation périphérique, raccordement au chauffage à distance).
+ */
+export type ModeMesureCecb = 'MAUVAIS' | 'REMPLACEMENT' | 'AMELIORATION'
+export interface MesureVarianteLue {
+  /** « B-2 » : la variante qui l'introduit, et son rang. */
+  id: string
+  label: string
+  element: string | null
+  quantite: number | null
+  unite: 'm2' | 'ml' | 'pce' | null
+  uAvant: number | null
+  uApres: number | null
+  /** Coût du rapport, CHF. */
+  cout: number | null
+  articleId: string | null
+  etapeNumero: number | null
+  /** État constaté de l'élément existant ; null s'il n'existe pas encore. */
+  etat: ElementState | null
+  mode: ModeMesureCecb
+  annee: number | null
+  remarque: string | null
+}
+export interface VarianteCecbLue {
+  code: string
+  nom: string
+  description: string | null
+  /** La variante dont celle-ci reprend les mesures (B reprend A) ; null si elle part de l'état initial. */
+  reprend: string | null
+  cout: number | null
+  subventions: number | null
+  classeEnveloppe: string | null
+  classeGlobale: string | null
+  classeCo2: string | null
+  /** Les mesures que la variante ajoute à celle qu'elle reprend. */
+  mesures: MesureVarianteLue[]
+}
+export interface ElementInitialLu { libelle: string; surface: number | null; valeurU: number | null; etatCecb: string | null; etat: ElementState | null }
 export interface LectureCecb {
   estUnCertificat: boolean
+  /** Un rapport de conseil CECB Plus, avec ses variantes. */
+  rapportDeConseil?: boolean
   batiment: BatimentLu
-  energie: EnergieLue
+  /** Les EGID du certificat : un bâtiment à plusieurs entrées en a un par entrée. */
+  entrees?: { egid: string | null; adresse: string | null }[]
+  energie: EnergieLue & { classCo2?: string | null }
+  /** L'état initial de l'enveloppe et des installations. */
+  elements?: ElementInitialLu[]
+  variantes?: VarianteCecbLue[]
   mesures: MesureLue[]
+  /** Les incohérences du rapport. */
+  remarques?: string[]
   confiance: 'high' | 'medium' | 'low' | null
 }
 

@@ -72,7 +72,7 @@ export const FAQ: FaqCategory[] = [
     description: "Certificat énergétique et classe du bâtiment.",
     icone: 'plan',
     items: [
-      { q: 'Comment importer un certificat énergétique ?', a: "Dès la création (Nouveau diagnostic → Partir d'un certificat énergétique), ou plus tard dans Étiquette énergétique, en déposant le PDF. Diagly extrait les données (SRE, classes, agent énergétique, mesures) que vous validez avant application." },
+      { q: 'Comment importer un certificat énergétique ?', a: "Dès la création (Nouveau diagnostic → Ajout via CECB Plus), ou plus tard dans Étiquette énergétique, en déposant le PDF. Diagly extrait les données (SRE, classes, agent énergétique, mesures) que vous validez avant application." },
       { q: 'Que signifie la classe énergétique ?', a: "La classe (A à G) qualifie la performance énergétique de l'enveloppe et globale du bâtiment. Elle est reprise dans les rapports." },
     ],
   },
