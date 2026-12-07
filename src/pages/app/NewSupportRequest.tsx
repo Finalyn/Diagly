@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useLocation, useNavigate, Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, Loader2, Send, LifeBuoy } from 'lucide-react'
 import { Card, CardContent, Input, Textarea, Button, Select } from '@/components/ui'
@@ -10,9 +10,12 @@ import { FAQ } from '@/data/support'
 export function NewSupportRequest() {
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const [subject, setSubject] = useState('')
+  // Un écran qui renvoie au support peut préparer la demande : le sujet, et ce
+  // que le support aura besoin de savoir (changer l'adresse d'un diagnostic).
+  const prepare = useLocation().state as { sujet?: string; message?: string } | null
+  const [subject, setSubject] = useState(prepare?.sujet ?? '')
   const [category, setCategory] = useState('')
-  const [body, setBody] = useState('')
+  const [body, setBody] = useState(prepare?.message ?? '')
   const [attachments, setAttachments] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { defaultShouldDehydrateQuery } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister'
 import { get, set, del } from 'idb-keyval'
@@ -48,7 +49,13 @@ Promise.all([Promise.race([chargerFile(), new Promise((r) => setTimeout(r, 1000)
     <StrictMode>
       <PersistQueryClientProvider
         client={queryClient}
-        persistOptions={{ persister, maxAge: 1000 * 60 * 60 * 24 * 7 }}
+        persistOptions={{
+          persister,
+          maxAge: 1000 * 60 * 60 * 24 * 7,
+          // L'administration de Finalyn (comptes, commandes, journal) ne s'écrit
+          // jamais sur l'appareil : elle se relit au serveur à chaque ouverture.
+          dehydrateOptions: { shouldDehydrateQuery: (q) => defaultShouldDehydrateQuery(q) && q.queryKey[0] !== 'admin' },
+        }}
         // Au restore du cache : on relance les mutations mises en pause hors-ligne.
         onSuccess={() => { queryClient.resumePausedMutations() }}
       >

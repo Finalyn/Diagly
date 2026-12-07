@@ -1,3 +1,4 @@
+import { prendreLaSuite } from '@/lib/suite'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Loader2, AlertCircle } from 'lucide-react'
@@ -48,7 +49,7 @@ export function OAuthCallback() {
       .me()
       .then((r) => {
         setAuth(r.user, accessToken, refreshToken)
-        navigate('/app/dashboard', { replace: true })
+        navigate(prendreLaSuite() ?? '/app/dashboard', { replace: true })
       })
       .catch(() => setError('Session invalide, réessayez.'))
     // eslint-disable-next-line react-hooks/exhaustive-deps

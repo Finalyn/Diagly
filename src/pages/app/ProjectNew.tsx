@@ -18,7 +18,10 @@ import { computeProjectMetrics, perimeterWarning } from '@/lib/formulas'
 import { buildingTypeLabels, type BuildingType } from '@/data/mock'
 import { cn } from '@/lib/utils'
 import { api, ApiError } from '@/lib/api'
-import type { AggregationMode, ApiBatiment, ApiProject, DimensionSuivie, RoofType, SourcesDimensions } from '@/lib/api-types'
+import type { AggregationMode, ApiBatiment, ApiProject, DimensionSuivie, LicenceDuCompte, RoofType, SourcesDimensions } from '@/lib/api-types'
+import { CLE_LICENCE, estLicenceEpuisee, libelleDuSolde, useLicence } from '@/lib/licence'
+import { useVisite } from '@/stores/visite'
+import { PlusDeDiagnostic } from '@/components/licence/PlusDeDiagnostic'
 
 const buildingTypeOrder: BuildingType[] = ['LOGEMENT', 'VILLA', 'CHALET', 'SCOLAIRE', 'BUREAU', 'ADMINISTRATIF', 'INDUSTRIEL', 'HOTEL', 'COMMERCIAL', 'AUTRE']
 
@@ -231,7 +234,53 @@ const FACULTATIFS: Record<number, { key: keyof FormState; label: string; pourquo
 
 const isEmpty = (v: unknown) => v === '' || v === null || v === undefined
 
+/**
+ * La création d'un diagnostic, derrière la licence du compte.
+ *
+ * Créer un diagnostic en utilise un (server/src/lib/licence.ts). Un compte qui
+ * n'en a plus le lit ici, avant de remplir quoi que ce soit, et avant qu'une
+ * lecture de plans ou de document par l'IA ne tourne pour rien. Le serveur
+ * refuse de toute façon : si le solde ne se lit pas (réseau), l'assistant
+ * s'ouvre et c'est lui qui tranchera.
+ */
 export function ProjectNew() {
+  const licence = useLicence()
+  const navigate = useNavigate()
+  // Une fois l'assistant ouvert, il le reste : le dernier diagnostic du compte
+  // part pendant la création, et le solde relu à ce moment-là ne doit pas
+  // refermer l'écran sous les mains de qui est en train de créer.
+  const [admis, setAdmis] = useState(false)
+  if (!admis && (licence.data?.peutCreer || licence.isError)) setAdmis(true)
+
+  // La visite « Créer un diagnostic » désigne les boutons de l'assistant : sans
+  // diagnostic disponible il n'y a pas d'assistant, et l'écran dit lui-même quoi faire.
+  const ferme = !admis && !!licence.data
+  const visiteEnCours = useVisite((s) => s.visite)
+  const quitterLaVisite = useVisite((s) => s.quitter)
+  useEffect(() => {
+    if (ferme && visiteEnCours === 'creation') quitterLaVisite()
+  }, [ferme, visiteEnCours, quitterLaVisite])
+
+  if (admis) return <AssistantDeCreation licence={licence.data} />
+  if (!licence.data) {
+    return (
+      <div className="flex items-center justify-center py-32 text-muted-foreground">
+        <Loader2 className="h-6 w-6 animate-spin" />
+      </div>
+    )
+  }
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      <div className="flex items-center gap-4">
+        <Button variant="ghost" size="icon" onClick={() => navigate(-1)}><ArrowLeft className="h-5 w-5" /></Button>
+        <h1 className="text-2xl font-bold">Nouveau diagnostic</h1>
+      </div>
+      <PlusDeDiagnostic licence={licence.data} />
+    </div>
+  )
+}
+
+function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined }) {
   // La création d'un diagnostic travaille en bleu Diagly, comme l'éditeur du
   // relevé qui la suit (index.css, .editeur-diagnostic) : ses étapes et ses
   // boutons restaient noirs, la couleur principale du reste de l'app.
@@ -382,6 +431,7 @@ export function ProjectNew() {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['projects'] })
+      queryClient.invalidateQueries({ queryKey: CLE_LICENCE })
       if (data.kind === 'multi') {
         navigate(`/app/diagnostics-multi/${data.operationId}`)
       } else if (operationId) {
@@ -398,9 +448,21 @@ export function ProjectNew() {
     },
     onSettled: () => setProgression(null),
     onError: (err) => {
-      setError(err instanceof ApiError ? err.message : 'Erreur de création')
+      // Une création à plusieurs bâtiments a pu en créer une partie : le solde et la liste ont bougé.
+      queryClient.invalidateQueries({ queryKey: CLE_LICENCE })
+      queryClient.invalidateQueries({ queryKey: ['projects'] })
+      if (estLicenceEpuisee(err)) setError('Votre compte n’a plus de diagnostic disponible : ce diagnostic n’a pas pu être créé. Commandez des diagnostics ou contactez le support, puis revenez le créer.')
+      else setError(err instanceof ApiError ? err.message : 'Erreur de création')
     },
   })
+
+  /**
+   * Le nombre de diagnostics que cette création utilise : un par dossier créé.
+   * Des entrées d'un même bâtiment n'en font qu'un ; des bâtiments distincts,
+   * un chacun.
+   */
+  const besoin = 1 + (regroupement === 'distincts' ? extras.filter(b => b.address && b.city).length : 0)
+  const manque = !!licence && !licence.illimite && licence.solde < besoin
 
   /**
    * Les relevés d'un fichier importé : le diagnostic d'abord, puis chaque
@@ -616,6 +678,7 @@ export function ProjectNew() {
 
   const avancer = () => {
     if (step < 3) setStep(step + 1)
+    else if (manque) setError(`Cette création demande ${besoin} diagnostics, un par bâtiment, et votre compte en a ${licence?.solde ?? 0}. Retirez des bâtiments, ou commandez des diagnostics avant de la lancer.`)
     else { setError(null); create.mutate() }
   }
 
@@ -1000,6 +1063,13 @@ export function ProjectNew() {
                   : 'Le plan rejoindra le dossier, dans Métrés.'}
               </p>
             )}
+            {/* Ce que la création engage : un diagnostic du compte, et une adresse qui ne se change plus. */}
+            <p className="border-t pt-3 text-sm text-muted-foreground" data-visite="creation-engagement">
+              {licence && !licence.illimite && (
+                <>Cette création utilise {besoin > 1 ? `${besoin} diagnostics, un par bâtiment` : '1 diagnostic'} ({libelleDuSolde(licence).toLowerCase()}).{' '}</>
+              )}
+              Vérifiez l’adresse : une fois le diagnostic créé, elle ne se modifie plus que par le support.
+            </p>
           </CardContent>
         </Card>
       )}

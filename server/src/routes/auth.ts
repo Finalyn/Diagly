@@ -2,6 +2,8 @@ import express, { Router, type Response } from "express";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { doubleAuthEnPlace } from "../lib/acces-regles.js";
+import { adresseReservee } from "../lib/admin-finalyn.js";
 import { env, urlPubliqueValide } from "../lib/env.js";
 import { hashPassword, sha256, verifyPassword } from "../lib/hash.js";
 import {
@@ -98,6 +100,13 @@ router.post("/register", registerLimiter, validateBody(registerSchema), async (r
 
   const existing = await prisma.user.findUnique({ where: { email: data.email } });
   if (existing) throw conflict("Email already registered");
+  // Une adresse qui donne des droits par les réglages du serveur (Finalyn, compte
+  // sans limite) : l'inscription ne vérifie pas qu'on la possède, elle ne la
+  // crée donc pas. Même réponse qu'une adresse déjà prise : rien à apprendre ici.
+  if (adresseReservee(data.email)) {
+    logger.warn({ email: data.email }, "inscription refusée : adresse réservée");
+    throw conflict("Email already registered");
+  }
 
   const user = await prisma.user.create({
     data: {
@@ -393,9 +402,8 @@ router.post(
  */
 type CompteDoubleAuth = { id: string; email: string; twoFactorEnabled: boolean; twoFactorSecret: string | null; twoFactorMethod: string | null };
 const parEmail = (u: CompteDoubleAuth) => u.twoFactorMethod === "EMAIL";
-function aLaDoubleAuth(u: CompteDoubleAuth) {
-  return u.twoFactorEnabled && (parEmail(u) || !!u.twoFactorSecret);
-}
+// La même règle que celle qui ouvre l'administration (lib/acces-regles.ts).
+const aLaDoubleAuth = (u: CompteDoubleAuth) => doubleAuthEnPlace(u);
 
 /**
  * Le code par email voyage sans table : le ticket emporte son empreinte (HMAC
@@ -851,6 +859,11 @@ async function compteApple(identite: IdentiteApple, nom: { firstName?: string; l
       "Un compte Diagly existe déjà avec cette adresse, mais Apple ne l'a pas confirmée. Connectez-vous avec votre mot de passe ou avec Google.",
     );
     if (await prisma.user.findUnique({ where: { email: identite.email }, select: { id: true } })) throw adresseRefusee;
+    // Une adresse réservée ne crée un compte que si Apple l'a vérifiée.
+    if (!identite.emailVerifie && adresseReservee(identite.email)) {
+      logger.warn({ email: identite.email }, "connexion Apple refusée : adresse réservée non vérifiée");
+      throw conflict("Apple n'a pas confirmé cette adresse. Connectez-vous avec Google ou écrivez-nous.");
+    }
     try {
       user = await prisma.user.create({
         data: {

@@ -13,6 +13,7 @@ import { objetJson } from "../lib/flux-messages.js";
 import { CONSIGNE_PLANS, blocsDesPlans, validerLecturePlans } from "../lib/lecture-plans.js";
 import { demanderAuModeleDesPlans } from "../lib/modele-plans.js";
 import { TachesDeFond } from "../lib/taches-de-fond.js";
+import { exigerDesDiagnostics } from "../lib/licence.js";
 
 /**
  * Démarrer un diagnostic à partir d'un fichier.
@@ -36,6 +37,12 @@ router.use(requireAuth);
 // cours : interrogé toutes les quelques secondes, il l'aurait épuisé en deux
 // minutes.
 router.use((req, res, next) => (req.method === "GET" ? next() : aiLimiter(req, res, next)));
+// Ces lectures préparent la création d'un diagnostic, et elles coûtent : elles
+// ne tournent pas pour un compte qui n'a plus de diagnostic (lib/licence.ts).
+router.use((req, _res, next) => {
+  if (req.method !== "POST") { next(); return; }
+  exigerDesDiagnostics(req.auth!.sub).then(() => next(), next);
+});
 
 const MO = 1024 * 1024;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * MO } });

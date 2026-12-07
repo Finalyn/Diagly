@@ -789,15 +789,6 @@ export interface ApiPlanResume extends ApiPlan {
   aValider: number
 }
 
-/** Un métré : un dossier qui a des plans. */
-export interface ApiMetre {
-  projectId: string
-  nom: string
-  adresse: string
-  ville: string
-  misAJour: string
-  plans: ApiPlanResume[]
-}
 
 // ---- Calendrier ----
 export type EventCategory = 'VISITE' | 'REUNION' | 'TRAVAUX' | 'ECHEANCE' | 'APPEL' | 'AUTRE'
@@ -1326,4 +1317,157 @@ export interface DemoReservee {
   fin: string
   quand: string
   duree: number
+}
+
+// ---------- Licences : les diagnostics d'un compte (server/src/lib/licence.ts) ----------
+
+/** Un lot de diagnostics crédités au compte. */
+export interface LotDeDiagnostics {
+  id: string
+  origine: 'COMMANDE' | 'ABONNEMENT' | 'GESTE'
+  quantite: number
+  restant: number
+  expireLe: string | null
+  /** Vrai si ce qui reste ne compte plus : échéance passée. */
+  expire: boolean
+  /** Le mois d'abonnement couvert (0 : le premier). */
+  mois: number | null
+  note: string | null
+  /** La référence de la commande d'où vient le lot. */
+  reference: string | null
+  createdAt: string
+}
+
+export interface AbonnementDuCompte {
+  id: string
+  /** Diagnostics par mois. null : sans limite. */
+  parMois: number | null
+  debut: string
+  fin: string | null
+  arreteLe: string | null
+  enCours: boolean
+  /** Quand le prochain mois sera crédité. */
+  prochainCredit: string | null
+  note: string | null
+}
+
+/** Ce que le compte peut encore créer, d'où cela vient et ce qui a été créé. */
+export interface EtatLicence {
+  /** Sans limite : rien n'est compté. */
+  illimite: boolean
+  /** Diagnostics disponibles. Sans objet si `illimite`. */
+  solde: number
+  peutCreer: boolean
+  /** Le compte est celui d'une organisation : ses diagnostics servent à tous ses membres. */
+  partage: boolean
+  abonnements: AbonnementDuCompte[]
+  lots: LotDeDiagnostics[]
+  commandesEnAttente: { reference: string; offre: 'UNITE' | 'PRO'; quantite: number; createdAt: string }[]
+  decomptes: { projectId: string; nom: string; adresse: string; createdAt: string; auteur: string | null }[]
+}
+
+/**
+ * La licence du compte connecté ; `admin` montre l'administration de Finalyn,
+ * qui ne s'ouvre que si la double authentification du compte est en place
+ * (`adminDoubleAuth`).
+ */
+export interface LicenceDuCompte extends EtatLicence { admin: boolean; adminDoubleAuth: boolean }
+
+/** Une commande, vue depuis l'administration. */
+export interface CommandeAdmin {
+  id: string
+  reference: string
+  offre: 'UNITE' | 'PRO'
+  quantite: number
+  prixUnitaire: number
+  societe: string
+  adresse: string
+  npa: string
+  localite: string
+  nom: string
+  email: string
+  telephone: string | null
+  referenceClient: string | null
+  message: string | null
+  statut: 'RECUE' | 'CONFIRMEE' | 'ANNULEE'
+  traiteeLe: string | null
+  createdAt: string
+  /** Le compte Diagly qui sera crédité. null : aucun compte à cette adresse. */
+  compte: { id: string; email: string; nom: string } | null
+}
+
+/** Un compte, dans la liste de l'administration. */
+export interface CompteAdmin {
+  id: string
+  email: string
+  nom: string
+  societe: string | null
+  organisation: string | null
+  creeLe: string
+  dossiers: number
+  illimite: boolean
+  /** Compte de Finalyn : sans limite d'office. */
+  interne: boolean
+  /** Compte listé dans les réglages du serveur (démonstration, équipe) : sans limite, sans être de Finalyn. */
+  offert: boolean
+  solde: number
+}
+
+export interface FicheCompteAdmin {
+  compte: Omit<CompteAdmin, 'dossiers' | 'illimite' | 'solde'>
+  licence: EtatLicence
+  commandes: Pick<CommandeAdmin, 'id' | 'reference' | 'offre' | 'quantite' | 'prixUnitaire' | 'statut' | 'createdAt'>[]
+}
+
+/** Un geste de l'administration, tel que le journal le garde. */
+export interface LigneJournalAdmin {
+  id: string
+  auteurId: string
+  auteurEmail: string
+  action:
+    | 'COMMANDE_CONFIRMEE' | 'COMMANDE_ANNULEE'
+    | 'DIAGNOSTICS_ACCORDES' | 'DIAGNOSTICS_RETIRES'
+    | 'ABONNEMENT_OUVERT' | 'ABONNEMENT_ARRETE'
+    | 'ADRESSE_CHANGEE'
+  /** Le compte touché, s'il y en a un. */
+  compteId: string | null
+  cible: string
+  detail: string
+  ip: string | null
+  createdAt: string
+}
+
+/** Un compte qui tient un droit de son rôle ou des réglages du serveur. */
+export interface CompteAvecDroit {
+  id: string
+  email: string
+  nom: string
+  /** Sa dernière visite sur Diagly. */
+  vuLe: string | null
+  doubleAuth: boolean
+  /** Par le rôle ADMIN, posé en base. */
+  parRole: boolean
+  /** Par une adresse listée dans les réglages du serveur. */
+  parReglage: boolean
+}
+
+/** Qui ouvre l'administration, et qui crée sans compter. */
+export interface AccesAdmin {
+  administrateurs: CompteAvecDroit[]
+  /** Adresses d'administrateur listées, sans compte : réservées. */
+  adminsSansCompte: string[]
+  sansLimite: CompteAvecDroit[]
+  sansLimiteSansCompte: string[]
+}
+
+/** Un diagnostic, tel que l'administration le trouve pour en changer l'adresse. */
+export interface DiagnosticAdmin {
+  id: string
+  name: string
+  address: string
+  postalCode: string | null
+  city: string
+  canton: string
+  createdAt: string
+  proprietaire: { email: string; nom: string }
 }

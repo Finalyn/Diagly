@@ -19,7 +19,7 @@
  * d'annuler : on ne modifie pas une adresse de facturation par inadvertance.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle, Bell, BellRing, Briefcase, Building2, Check, ChevronLeft, ChevronRight, CircleUser,
@@ -33,6 +33,8 @@ import { cn } from '@/lib/utils'
 import { getPushState, subscribePush, unsubscribePush, type PushState } from '@/lib/push-client'
 import { logout as endSession, confirmerDeconnexion, apresSuppressionDuCompte } from '@/lib/session'
 import { estAppNative } from '@/lib/plateforme'
+import { CLE_LICENCE, libelleDuSolde, useLicence } from '@/lib/licence'
+import { DiagnosticsDuCompte } from '@/components/licence/DiagnosticsDuCompte'
 import {
   aChange, champsManquantsDuBureau, etatDuProfil, initiales, nomAffiche,
 } from '@/lib/reglages'
@@ -54,10 +56,10 @@ const TOUTES_LES_SECTIONS: {
   { id: 'profil', label: 'Profil', aide: 'Votre nom, votre téléphone', icone: UserIcon, famille: 'Mon compte' },
   { id: 'securite', label: 'Sécurité', aide: 'Mot de passe et double authentification', icone: ShieldCheck, famille: 'Mon compte' },
   { id: 'notifications', label: 'Notifications', aide: 'Ce que Diagly vous signale', icone: Bell, famille: 'Mon compte' },
-  { id: 'compte', label: 'Compte', aide: 'Plan, équipe, déconnexion', icone: CircleUser, famille: 'Mon compte' },
+  { id: 'compte', label: 'Compte', aide: 'Diagnostics disponibles, équipe, déconnexion', icone: CircleUser, famille: 'Mon compte' },
   { id: 'bureau', label: 'Entreprise', aide: 'Identité et coordonnées du bureau', icone: Building2, famille: 'Mon travail' },
   { id: 'personnalisation', label: 'Personnalisation', aide: 'Logo et couleur de vos rapports', icone: Palette, famille: 'Mon travail' },
-  { id: 'facturation', label: 'Facturation', aide: 'Plan et coordonnées de facturation', icone: CreditCard, famille: 'Mon travail' },
+  { id: 'facturation', label: 'Facturation', aide: 'Diagnostics disponibles et coordonnées de facturation', icone: CreditCard, famille: 'Mon travail' },
   // L'équipe se règle ici, avec le reste : elle n'a plus sa page dans le menu principal.
   { id: 'membres', label: 'Membres', aide: 'Les personnes de votre organisation et leur rôle', icone: Users, famille: 'Mon organisation' },
   { id: 'invitations', label: 'Invitations', aide: 'Invitations envoyées, pas encore acceptées', icone: Mail, famille: 'Mon organisation' },
@@ -774,11 +776,15 @@ function DoubleAuthentification() {
   const [code, setCode] = useState('')
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
+  const queryClient = useQueryClient()
 
   const synchroniser = (valeur: boolean, m: 'TOTP' | 'EMAIL' | null) => {
     setActif(valeur)
     if (m) setMethode(m)
     if (user && accessToken && refreshToken) setAuth({ ...user, twoFactorEnabled: valeur, twoFactorMethod: valeur ? m : null }, accessToken, refreshToken)
+    // L'administration de Finalyn s'ouvre ou se ferme avec la double authentification :
+    // la licence, qui le dit à l'application, se relit tout de suite.
+    queryClient.invalidateQueries({ queryKey: CLE_LICENCE })
   }
 
   // L'état réel est celui du serveur : revenir sur la page ne doit pas montrer
@@ -1502,7 +1508,8 @@ function ApercuEnTete({ bureau, auteur }: {
 /**
  * La facturation.
  *
- * Deux choses distinctes : ce que coûte l'abonnement, et à qui la facture doit
+ * Deux choses distinctes : les diagnostics du compte (ce qui reste à créer,
+ * ce qui a été crédité et créé, voir lib/licence.ts), et à qui la facture doit
  * être adressée. La seconde n'est pas l'entreprise : une facture part souvent à
  * une comptabilité, à une autre adresse, avec une référence que le client exige
  * sur ses documents. Les saisir ici évite de les redemander à chaque échéance.
@@ -1553,12 +1560,15 @@ function SectionFacturation() {
   return (
     <>
       <Bloc
-        titre="Votre abonnement"
-        aide="Diagly Pro, sans limite de diagnostics ni de bâtiments."
-        action={<Badge className="shrink-0 border border-blue-100 bg-blue-50 text-blue-700">Actif</Badge>}
+        titre="Vos diagnostics"
+        aide="Créer un diagnostic en utilise un. Ceux que vous avez déjà créés restent ouverts, quel que soit le solde."
+        action={<Link to="/commander?offre=unite" className="shrink-0"><Button size="sm" variant="outline">Commander</Button></Link>}
       >
+        <DiagnosticsDuCompte />
+      </Bloc>
+
+      <Bloc titre="Votre compte">
         <dl className="divide-y divide-black/[0.06] text-sm">
-          <Ligne terme="Plan">Diagly Pro</Ligne>
           <Ligne terme="Organisation">{org.data?.organization?.name ?? 'Compte individuel'}</Ligne>
           <Ligne terme="Comptes">
             {sieges === null ? 'Vous seul' : `${sieges} personne${sieges > 1 ? 's' : ''}`}
@@ -1570,9 +1580,9 @@ function SectionFacturation() {
           </Ligne>
         </dl>
         <p className="mt-3 text-sm text-muted-foreground">
-          Les factures sont établies par Finalyn et envoyées par courriel. Il n'y a pas encore de
-          paiement en ligne ni d'historique consultable ici : pour une copie, une modification de
-          plan ou une question sur un montant, passez par le support.
+          Les factures sont établies par Finalyn et envoyées par courriel, après la confirmation
+          de votre commande. Il n'y a pas de paiement en ligne ni d'historique de factures ici :
+          pour une copie ou une question sur un montant, passez par le support.
         </p>
       </Bloc>
 
@@ -1651,6 +1661,7 @@ const ROLES_ORG: Record<string, string> = {
 function SectionCompte() {
   const user = useAuth((s) => s.user)
   const navigate = useNavigate()
+  const licence = useLicence().data
   const org = useQuery({ queryKey: ['org'], queryFn: () => api.org.get(), staleTime: 5 * 60_000 })
 
   // Révoque la session côté serveur ET efface ce qui a été mis en cache sur
@@ -1667,7 +1678,7 @@ function SectionCompte() {
         <dl className="divide-y divide-black/[0.06] text-sm">
           <Ligne terme="Adresse de connexion">{user?.email}</Ligne>
           <Ligne terme="Rôle">{ROLES[user?.role ?? ''] ?? user?.role ?? 'Non précisé'}</Ligne>
-          <Ligne terme="Plan"><Badge className="border border-blue-100 bg-blue-50 text-blue-700">Diagly Pro</Badge></Ligne>
+          <Ligne terme="Diagnostics">{licence ? libelleDuSolde(licence) : '…'}</Ligne>
           <Ligne terme="Compte ouvert le">
             {user?.createdAt ? new Date(user.createdAt).toLocaleDateString('fr-CH', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Inconnu'}
           </Ligne>

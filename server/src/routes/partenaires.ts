@@ -7,6 +7,7 @@ import { blockViewerWrites } from "../middlewares/org.js";
 import { validateBody } from "../middlewares/validate.js";
 import { badRequest, forbidden, notFound, tooManyRequests } from "../lib/http-error.js";
 import { ownerScopeFor } from "../lib/org-context.js";
+import { estAdminFinalyn } from "../lib/admin-finalyn.js";
 import { env } from "../lib/env.js";
 import { sendMail, mailConfigured, demandePartenaireEmail } from "../lib/mail.js";
 import { messageDeQuota, quotaEnvois } from "../lib/quota-envois.js";
@@ -39,13 +40,6 @@ const TYPE_BATIMENT: Record<string, string> = {
   ADMINISTRATIF: "Administratif", INDUSTRIEL: "Industriel", HOTEL: "Hôtel", COMMERCIAL: "Commercial", AUTRE: "Autre",
 };
 
-async function estAdminFinalyn(userId: string) {
-  const u = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, role: true } });
-  if (!u) return false;
-  if (u.role === "ADMIN") return true;
-  const liste = env.FINALYN_ADMINS.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-  return liste.includes(u.email.toLowerCase());
-}
 async function exigerAdmin(userId: string) {
   if (!(await estAdminFinalyn(userId))) throw forbidden("L'annuaire des prestataires est tenu par Finalyn.");
 }

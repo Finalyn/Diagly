@@ -66,7 +66,6 @@ const AssistantPage = lazy(() => named(import('@/pages/app/AssistantPage'), 'Ass
 const DiagnosticDetail = lazy(() => named(import('@/pages/app/DiagnosticDetail'), 'DiagnosticDetail'))
 const OperationDetail = lazy(() => named(import('@/pages/app/OperationDetail'), 'OperationDetail'))
 const DiagnosticItemDetail = lazy(() => named(import('@/pages/app/DiagnosticItemDetail'), 'DiagnosticItemDetail'))
-const Metres = lazy(() => named(import('@/pages/app/Metres'), 'Metres'))
 const EspaceMetres = lazy(() => named(import('@/pages/app/EspaceMetres'), 'EspaceMetres'))
 const ReportDetail = lazy(() => named(import('@/pages/app/ReportDetail'), 'ReportDetail'))
 const BuildingsList = lazy(() => named(import('@/pages/app/BuildingsList'), 'BuildingsList'))
@@ -80,6 +79,7 @@ const PlanningPage = lazy(() => named(import('@/pages/app/PlanningPage'), 'Plann
 const SettingsPage = lazy(() => named(import('@/pages/app/SettingsPage'), 'SettingsPage'))
 const Integrations = lazy(() => named(import('@/pages/app/Integrations'), 'Integrations'))
 const Partenaires = lazy(() => named(import('@/pages/app/Partenaires'), 'Partenaires'))
+const Admin = lazy(() => named(import('@/pages/app/Admin'), 'Admin'))
 const JoinOrg = lazy(() => named(import('@/pages/app/JoinOrg'), 'JoinOrg'))
 const Support = lazy(() => named(import('@/pages/app/Support'), 'Support'))
 const SupportTicket = lazy(() => named(import('@/pages/app/SupportTicket'), 'SupportTicket'))
@@ -209,12 +209,12 @@ function App() {
             <Route path="diagnostic/:id" element={<DiagnosticDetail />} />
             <Route path="diagnostic/:id/item/:itemId" element={<DiagnosticItemDetail />} />
 
-            {/* Métrés : déposer un jeu de plans, retrouver ses métrés. Les
-                anciennes adresses des plans, restées « bientôt disponibles »,
-                y mènent. */}
-            <Route path="metres" element={<Metres />} />
-            <Route path="plans" element={<Navigate to="/app/metres" replace />} />
-            <Route path="plans/:id" element={<Navigate to="/app/metres" replace />} />
+            {/* Les Métrés se font dans un diagnostic (/app/metres/:projectId,
+                ouvert depuis le menu du dossier). L'ancienne page des métrés
+                et les anciennes adresses des plans mènent aux diagnostics. */}
+            <Route path="metres" element={<Navigate to="/app/projects" replace />} />
+            <Route path="plans" element={<Navigate to="/app/projects" replace />} />
+            <Route path="plans/:id" element={<Navigate to="/app/projects" replace />} />
 
             {/* Reports */}
             <Route path="reports/:id" element={<ReportDetail />} />
@@ -235,6 +235,8 @@ function App() {
             <Route path="settings" element={<SettingsPage />} />
             <Route path="integrations" element={<Integrations />} />
             <Route path="prestataires" element={<Partenaires />} />
+            {/* L'administration de Finalyn : la page renvoie elle-même qui n'en est pas. */}
+            <Route path="admin" element={<Admin />} />
             {/* L'équipe vit désormais dans les Paramètres ; l'ancienne adresse y mène. */}
             <Route path="team" element={<Navigate to="/app/settings?s=membres" replace />} />
             <Route path="join/:token" element={<JoinOrg />} />

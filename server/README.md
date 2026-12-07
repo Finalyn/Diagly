@@ -105,7 +105,8 @@ vaut « absente ».
 | `DEMO_HOTE_EMAIL`, `DEMO_HOTE_NOM` | `contact@diagly.ch`, `L’équipe Diagly` | reçoit les démos réservées, organisateur des invitations |
 | `DEMO_VISIO_URL` | vide | lien de visioconférence mis dans les invitations |
 | `HUB_MCP_URL`, `HUB_MCP_TOKEN` | `https://finalyn.app/mcp`, vide | calendrier du Finalyn Hub où chaque démo s'inscrit ; jeton personnel « fh_mcp_ » (Hub, Mon compte > Assistant IA) |
-| `FINALYN_ADMINS` | `contact@finalyn.com` | comptes qui gèrent l'annuaire des prestataires (en plus du rôle ADMIN), séparés par des virgules |
+| `FINALYN_ADMINS` | `contact@finalyn.com` | comptes de Finalyn (en plus du rôle ADMIN), séparés par des virgules : annuaire des prestataires, et administration des commandes et des licences (`/app/admin`), celle-ci seulement avec la double authentification activée |
+| `COMPTES_SANS_LIMITE` | `demo@diagly.ch,chloe@diagly.ch` | comptes qui créent des diagnostics sans les compter, sans ouvrir l'administration (démonstration, équipe). Une adresse listée ici ou dans `FINALYN_ADMINS` ne s'inscrit plus par mot de passe |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | vides | connexion Google |
 | `ANTHROPIC_API_KEY` | vide | assistant IA ; sans elle, l'assistant se dit indisponible |
 | `ANTHROPIC_MODEL` | `claude-haiku-4-5-20251001` | modèle de l'assistant |

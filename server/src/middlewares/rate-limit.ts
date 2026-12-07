@@ -77,3 +77,17 @@ export const aiLimiter = rateLimit({
   message: { error: "Limite d'utilisation de l'assistant atteinte. Reessayez dans quelques minutes." },
   keyGenerator: (req: Request) => req.auth?.sub ?? ipKeyGenerator(req.ip ?? ""),
 });
+
+/**
+ * Administration de Finalyn : quota PAR COMPTE. L'usage normal, c'est quelques
+ * requêtes par geste ; au-delà, c'est un script, et il n'a rien à faire ici.
+ * A placer apres requireAuth.
+ */
+export const adminLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: tooMany,
+  keyGenerator: (req: Request) => req.auth?.sub ?? ipKeyGenerator(req.ip ?? ""),
+});

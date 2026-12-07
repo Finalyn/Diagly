@@ -6,11 +6,14 @@ import { prisma } from "../lib/prisma.js";
 import { notifierSansAttendre } from "../lib/notifications.js";
 import { requireAuth } from "../middlewares/auth.js";
 import { validateBody } from "../middlewares/validate.js";
-import { notFound, badRequest } from "../lib/http-error.js";
+import { HttpError, notFound, badRequest } from "../lib/http-error.js";
 import { fireEvent } from "../lib/webhook.js";
 import { ownerScopeFor } from "../lib/org-context.js";
 import { blockViewerWrites } from "../middlewares/org.js";
 import { comptagesSchema } from "../lib/comptages.js";
+import { accesAuxDiagnostics, adresseEnLigne, debiterUnDiagnostic } from "../lib/licence.js";
+import { champsVerrouillesTouches, MESSAGE_ADRESSE_VERROUILLEE } from "../lib/adresse-dossier.js";
+import { avecReprise } from "../lib/reprise.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -194,21 +197,37 @@ router.get("/", async (req, res) => {
   res.json({ projects, count: projects.length });
 });
 
+// Créer un diagnostic en prend un sur le compte (lib/licence.ts) : sans
+// diagnostic disponible, la création est refusée (402). Le retrait et la
+// création vont dans la même transaction : un dossier qui ne naît pas ne coûte
+// rien, et le décompte garde la trace de ce qui a été créé.
 router.post("/", validateBody(createSchema), async (req, res) => {
   const { apartmentTypes, reportBranding, comptages, batiments, sources, majorations, ...data } = req.body as z.infer<typeof createSchema>;
-  await assertOperationOwnership(data.operationId, req.auth!.sub);
-  const project = await prisma.project.create({
-    data: {
-      ...data,
-      ...typologiesPourPrisma(apartmentTypes),
-      ...apparencePourPrisma(reportBranding),
-      ...comptagesPourPrisma(comptages),
-      ...jsonPourPrisma("batiments", batiments),
-      ...jsonPourPrisma("sources", sources),
-      ...jsonPourPrisma("majorations", majorations),
-      ownerId: req.auth!.sub,
-    },
-  });
+  const userId = req.auth!.sub;
+  await assertOperationOwnership(data.operationId, userId);
+  const acces = await accesAuxDiagnostics(userId);
+  // Rejouée si elle perd une course : deux créations sur le dernier diagnostic
+  // du compte ne passent pas toutes les deux, et la seconde doit lire un refus
+  // net (402), pas une erreur de la base (lib/reprise.ts).
+  const project = await avecReprise(() => prisma.$transaction(async (tx) => {
+    const lotId = acces.illimite ? null : await debiterUnDiagnostic(tx, acces.titulaires);
+    const cree = await tx.project.create({
+      data: {
+        ...data,
+        ...typologiesPourPrisma(apartmentTypes),
+        ...apparencePourPrisma(reportBranding),
+        ...comptagesPourPrisma(comptages),
+        ...jsonPourPrisma("batiments", batiments),
+        ...jsonPourPrisma("sources", sources),
+        ...jsonPourPrisma("majorations", majorations),
+        ownerId: userId,
+      },
+    });
+    await tx.diagnosticDecompte.create({
+      data: { projectId: cree.id, nom: cree.name, adresse: adresseEnLigne(cree), userId, lotId },
+    });
+    return cree;
+  }));
   res.status(201).json({ project });
 });
 
@@ -231,6 +250,9 @@ router.get("/:id", async (req, res) => {
 router.put("/:id", validateBody(updateSchema), async (req, res) => {
   const before = await loadOwnedProject(req.params.id, req.auth!.sub);
   const { apartmentTypes, reportBranding, comptages, batiments, sources, majorations, ...data } = req.body as z.infer<typeof updateSchema>;
+  // L'adresse posée ne se change plus ici : le support le fait (lib/adresse-dossier.ts).
+  const verrouilles = champsVerrouillesTouches(before, data);
+  if (verrouilles.length > 0) throw new HttpError(403, MESSAGE_ADRESSE_VERROUILLEE, { code: "ADRESSE_VERROUILLEE", champs: verrouilles });
   await assertOperationOwnership(data.operationId, req.auth!.sub);
   const project = await prisma.project.update({
     where: { id: req.params.id },

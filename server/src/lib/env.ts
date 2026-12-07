@@ -20,8 +20,18 @@ const schema = z.object({
   SMTP_FROM: z.string().default("Diagly <noreply@diagly.ch>"),
   // Adresse qui reçoit les demandes de support.
   SUPPORT_EMAIL: z.string().default("support@diagly.ch"),
-  /** Comptes Finalyn qui gèrent l'annuaire des partenaires (en plus du rôle ADMIN), séparés par des virgules. */
+  /**
+   * Comptes Finalyn (en plus du rôle ADMIN), séparés par des virgules : ils gèrent
+   * l'annuaire des partenaires et ouvrent l'administration (commandes, licences),
+   * celle-ci à condition d'avoir la double authentification.
+   */
   FINALYN_ADMINS: z.string().default("contact@finalyn.com"),
+  /**
+   * Comptes qui créent des diagnostics sans les compter, sans être de Finalyn
+   * (démonstration, équipe), séparés par des virgules. Ils n'ouvrent pas
+   * l'administration. Une adresse listée ici ne s'inscrit plus par mot de passe.
+   */
+  COMPTES_SANS_LIMITE: z.string().default("demo@diagly.ch,chloe@diagly.ch"),
   // Les démos réservées sur diagly.ch (routes/vitrine.ts, lib/demos.ts).
   // Le flux .ics privé de l'agenda de l'hôte (Finalyn Hub) : ses occupations
   // ferment les créneaux. Absent : tous les créneaux sont proposés (développement).

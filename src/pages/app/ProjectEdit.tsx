@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Save, Loader2, AlertCircle } from 'lucide-react'
+import { ArrowLeft, Save, Loader2, AlertCircle, Lock } from 'lucide-react'
 import { Button, Card, CardHeader, CardTitle, CardContent, Input, Select } from '@/components/ui'
 import { buildingTypeLabels, type BuildingType } from '@/data/mock'
 import { api, ApiError } from '@/lib/api'
@@ -61,12 +61,24 @@ const fromProject = (p: ApiProject): FormState => ({
   reservePct: p.reservePct.toString(),
 })
 
-const toPayload = (f: FormState) => ({
+/**
+ * L'adresse d'un diagnostic ne se change plus une fois posée : un diagnostic
+ * est compté pour un bâtiment, et c'est le support qui la change
+ * (server/src/lib/adresse-dossier.ts, qui fait foi). Comme sur le serveur, un
+ * champ encore vide se complète, et tout se complète tant que la rue manque
+ * (dossier né d'un dépôt de plans).
+ */
+type ChampAdresse = 'address' | 'postalCode' | 'city' | 'canton'
+const champVerrouille = (p: ApiProject, champ: ChampAdresse) =>
+  !!p.address?.trim() && !!(p[champ] ?? '').trim()
+
+const toPayload = (f: FormState, p: ApiProject) => ({
   name: f.name,
-  address: f.address,
-  postalCode: f.postalCode || undefined,
-  city: f.city,
-  canton: f.canton,
+  // Un champ verrouillé ne part pas : le serveur refuserait toute la sauvegarde.
+  address: champVerrouille(p, 'address') ? undefined : f.address,
+  postalCode: champVerrouille(p, 'postalCode') ? undefined : f.postalCode || undefined,
+  city: champVerrouille(p, 'city') ? undefined : f.city,
+  canton: champVerrouille(p, 'canton') ? undefined : f.canton,
   buildingType: f.buildingType,
   status: f.status,
   yearBuilt: f.yearBuilt ? Number(f.yearBuilt) : undefined,
@@ -106,8 +118,8 @@ export function ProjectEdit() {
 
   const update = useMutation({
     mutationFn: () => {
-      const corps = toPayload(form!)
       const p = data!.project
+      const corps = toPayload(form!, p)
       // Les dimensions corrigées ici passent en « saisi au dossier » : elles
       // l'emportent sur les plans tant que ceux-ci ne changent pas de mesure.
       const changees = (['floorArea', 'builtArea', 'facadeArea', 'perimeter', 'nbFloors', 'floorHeight', 'windowPct', 'nbApartments', 'nbStaircases'] as const)
@@ -142,6 +154,7 @@ export function ProjectEdit() {
 
   const set = <K extends keyof FormState>(field: K, value: FormState[K]) =>
     setEdited(prev => (prev ?? form) ? { ...(prev ?? form)!, [field]: value } : prev)
+  const verrou = (champ: ChampAdresse) => champVerrouille(data.project, champ)
 
   // Dès qu'un bâtiment est décrit, ce sont les bâtiments qui donnent le plancher,
   // l'emprise, les logements, les cages et les étages : les champs du dossier ne
@@ -174,22 +187,45 @@ export function ProjectEdit() {
             </div>
             <div className="col-span-2">
               <label className="text-sm font-medium mb-1 block">Adresse</label>
-              <Input value={form.address} onChange={e => set('address', e.target.value)} />
+              <Input value={form.address} onChange={e => set('address', e.target.value)} disabled={verrou('address')} />
             </div>
             <div>
               <label className="text-sm font-medium mb-1 block">Code postal</label>
-              <Input value={form.postalCode} onChange={e => set('postalCode', e.target.value)} maxLength={4} />
+              <Input value={form.postalCode} onChange={e => set('postalCode', e.target.value)} maxLength={4} disabled={verrou('postalCode')} />
             </div>
             <div>
               <label className="text-sm font-medium mb-1 block">Ville</label>
-              <Input value={form.city} onChange={e => set('city', e.target.value)} />
+              <Input value={form.city} onChange={e => set('city', e.target.value)} disabled={verrou('city')} />
             </div>
             <div>
               <label className="text-sm font-medium mb-1 block">Canton</label>
-              <Select value={form.canton} onChange={e => set('canton', e.target.value)}>
-                {['VD', 'GE', 'FR', 'NE', 'VS', 'BE', 'JU'].map(c => <option key={c}>{c}</option>)}
-              </Select>
+              {/* Verrouillé, le canton se lit tel quel : la liste ne les propose pas tous. */}
+              {verrou('canton')
+                ? <Input value={form.canton} disabled />
+                : (
+                  <Select value={form.canton} onChange={e => set('canton', e.target.value)}>
+                    {[...new Set([form.canton, 'VD', 'GE', 'FR', 'NE', 'VS', 'BE', 'JU'])].map(c => <option key={c}>{c}</option>)}
+                  </Select>
+                )}
             </div>
+            {verrou('address') && (
+              <p className="col-span-2 flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground" data-visite="adresse-verrouillee">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  L'adresse d'un diagnostic ne se modifie plus après sa création. Pour la changer,{' '}
+                  <Link
+                    to="/app/support/new"
+                    state={{
+                      sujet: "Changer l'adresse d'un diagnostic",
+                      message: `Diagnostic : ${data.project.name}
+Adresse actuelle : ${[data.project.address, [data.project.postalCode, data.project.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')}
+Nouvelle adresse : `,
+                    }}
+                    className="font-medium text-foreground underline underline-offset-2"
+                  >contactez le support</Link>.
+                </span>
+              </p>
+            )}
             <div>
               <label className="text-sm font-medium mb-1 block">Année de construction</label>
               <Input type="number" value={form.yearBuilt} onChange={e => set('yearBuilt', e.target.value)} />

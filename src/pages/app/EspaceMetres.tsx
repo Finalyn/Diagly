@@ -326,8 +326,7 @@ export function EspaceMetres() {
     if (champFichiers.current) champFichiers.current.value = ''
     if (manquants) setAvis(`${manquants} fichier${manquants > 1 ? 's' : ''} refusé${manquants > 1 ? 's' : ''} (PDF ou image, 30 Mo au plus).`)
     await queryClient.invalidateQueries({ queryKey: ['plans', projectId] })
-    void queryClient.invalidateQueries({ queryKey: ['metres'] })
-    // Comme au dépôt depuis la page des métrés : les nouvelles feuilles partent à l'analyse.
+    // Les nouvelles feuilles partent à l'analyse d'elles-mêmes.
     if (envoyes > 0) lancementDemande.current = true
   }
 
@@ -693,7 +692,7 @@ export function EspaceMetres() {
       <div className="flex h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
         <AlertCircle className="h-8 w-8 text-red-500" />
         <p className="text-sm text-red-700">Ce dossier est introuvable, ou vous n’y avez pas accès.</p>
-        <Link to="/app/metres" className="text-sm font-medium underline-offset-2 hover:underline">Retour aux métrés</Link>
+        <Link to="/app/projects" className="text-sm font-medium underline-offset-2 hover:underline">Retour aux diagnostics</Link>
       </div>
     )
   }
@@ -765,7 +764,7 @@ export function EspaceMetres() {
             {compteurs.total} feuille{compteurs.total > 1 ? 's' : ''} · {plans.length} document{plans.length > 1 ? 's' : ''}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1" data-visite="metres-ajouter">
           {envoi ? (
             <span className="flex shrink-0 items-center gap-1 px-2 py-1.5 text-xs font-medium text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />{envoi}
@@ -1077,12 +1076,12 @@ function BarreDuHaut({
   const secondes = etat.lot ? Math.max(0, Math.round((maintenant - etat.lot.depuis) / 1000)) : 0
   const duree = secondes >= 60 ? `${Math.floor(secondes / 60)} min ${String(secondes % 60).padStart(2, '0')} s` : `${secondes} s`
   const part = compteurs.total ? compteurs.pretes / compteurs.total : 0
-  // On revient d'où l'on vient : le dossier, la liste des métrés, l'accueil.
-  // Ouvert directement (lien, onglet neuf), l'espace ramène à la liste des métrés.
+  // On revient d'où l'on vient : le dossier, le plus souvent. Ouvert
+  // directement (lien, onglet neuf), l'espace ramène à son dossier.
   const navigate = useNavigate()
   const retour = () => {
     if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1)
-    else navigate('/app/metres')
+    else navigate(`/app/projects/${projectId}`)
   }
   const bouton = 'flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-40 pointer-coarse:min-h-11'
   const demarrerVisite = useVisite((s) => s.demarrer)

@@ -1200,11 +1200,16 @@ model DemoReservation {
   @@map("demo_reservations")
 }
 
-/// Une commande passée depuis la page Offres du site (routes/vitrine.ts, lib/tarifs.ts) :
+/// Une commande passée depuis la page Offres du site (routes/commandes.ts, lib/tarifs.ts) :
 /// des diagnostics à l'unité, ou l'abonnement Pro. Aucun paiement en ligne : Finalyn
-/// la confirme par écrit et envoie la facture. Le suivi se fait à la main pour l'instant.
+/// la confirme par écrit et envoie la facture. Sa confirmation, dans l'administration
+/// (routes/admin.ts), crédite le compte : un lot de diagnostics, ou un abonnement.
 model Commande {
   id                    String   @id @default(cuid())
+  /// Le compte qui a commandé (routes/commandes.ts : il faut être connecté). Sans lien de
+  /// clé étrangère : une commande est une pièce comptable, elle reste si le compte est
+  /// supprimé. Vide sur les toutes premières commandes, passées sans compte.
+  userId                String?  @map("user_id") @db.VarChar(40)
   /// La référence donnée au client, « CMD-20261201-K7QX ».
   reference             String   @unique @db.VarChar(24)
   /// « UNITE » ou « PRO ».
@@ -1225,11 +1230,122 @@ model Commande {
   message               String?  @db.Text
   /// « RECUE », puis « CONFIRMEE » ou « ANNULEE ».
   statut                String   @default("RECUE") @db.VarChar(12)
+  /// Quand Finalyn l'a confirmée ou annulée.
+  traiteeLe             DateTime? @map("traitee_le")
   /// Quand le client a accepté les conditions de vente.
   conditionsAccepteesLe DateTime @map("conditions_acceptees_le")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
   @@index([createdAt])
+  @@index([userId])
   @@map("commandes")
+}
+
+// ---------- Licences : les diagnostics d'un compte (lib/licence.ts) ----------
+//
+// Créer un diagnostic en prend un sur le compte. Le compte, c'est la personne,
+// ou toute son organisation : les diagnostics d'un membre servent à tous, comme
+// ses dossiers. Ces tables n'ont pas de clé étrangère : ce sont des pièces
+// comptables, elles restent quand un compte ou un dossier est supprimé.
+
+/// Un abonnement : des diagnostics crédités chaque mois, de `debut` à `fin`.
+/// Chaque mois échu donne un lot (LotDeDiagnostics), créé à la première lecture
+/// du solde qui suit. Naît de la confirmation d'une commande Pro, ou de la main
+/// de Finalyn (offre Entreprise, compte interne).
+model Abonnement {
+  id         String    @id @default(cuid())
+  /// Le titulaire.
+  userId     String    @map("user_id") @db.VarChar(40)
+  /// Diagnostics par mois. null : sans limite.
+  parMois    Int?      @map("par_mois")
+  debut      DateTime
+  /// Le terme. null : sans terme (compte interne).
+  fin        DateTime?
+  /// Arrêté par Finalyn avant son terme : plus aucun mois n'est crédité.
+  arreteLe   DateTime? @map("arrete_le")
+  commandeId String?   @map("commande_id") @db.VarChar(40)
+  note       String?   @db.VarChar(300)
+  /// La personne de Finalyn qui l'a ouvert.
+  auteurId   String?   @map("auteur_id") @db.VarChar(40)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@map("abonnements")
+}
+
+/// Un lot de diagnostics crédités à un compte : une commande à l'unité
+/// confirmée, un mois d'abonnement, ou un geste de Finalyn.
+model LotDeDiagnostics {
+  id           String    @id @default(cuid())
+  /// Le titulaire.
+  userId       String    @map("user_id") @db.VarChar(40)
+  quantite     Int
+  /// Ce qu'il en reste à utiliser.
+  restant      Int
+  /// « COMMANDE », « ABONNEMENT » ou « GESTE ».
+  origine      String    @db.VarChar(12)
+  commandeId   String?   @map("commande_id") @db.VarChar(40)
+  abonnementId String?   @map("abonnement_id") @db.VarChar(40)
+  /// Le mois d'abonnement couvert, compté depuis son début (0 : le premier).
+  mois         Int?
+  /// Après cette date, ce qui reste ne compte plus. null : sans échéance.
+  expireLe     DateTime? @map("expire_le")
+  note         String?   @db.VarChar(300)
+  /// La personne de Finalyn qui l'a accordé ou confirmé.
+  auteurId     String?   @map("auteur_id") @db.VarChar(40)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  // Un mois d'abonnement ne se crédite qu'une fois, même demandé deux fois à la fois.
+  @@unique([abonnementId, mois])
+  @@index([userId])
+  @@map("lots_diagnostics")
+}
+
+/// Un diagnostic créé, et le lot qui l'a payé. Le nom et l'adresse sont ceux
+/// du jour de la création : le dossier peut être supprimé, la ligne reste.
+model DiagnosticDecompte {
+  id        String   @id @default(cuid())
+  /// Le dossier créé. Unique : un dossier ne se compte qu'une fois.
+  projectId String   @unique @map("project_id") @db.VarChar(40)
+  nom       String   @db.VarChar(255)
+  adresse   String   @db.VarChar(430)
+  /// Qui l'a créé.
+  userId    String   @map("user_id") @db.VarChar(40)
+  /// Le lot débité. null : compte sans limite.
+  lotId     String?  @map("lot_id") @db.VarChar(40)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([lotId])
+  @@map("diagnostics_decomptes")
+}
+
+/// Le journal de l'administration de Finalyn : chaque geste (commande confirmée,
+/// diagnostics accordés, abonnement, adresse changée), écrit dans la même
+/// transaction que le geste. Rien ne le modifie ni ne l'efface. L'adresse de
+/// l'auteur est celle du jour : la ligne reste lisible si son compte disparaît.
+model JournalAdmin {
+  id          String   @id @default(cuid())
+  /// Qui l'a fait.
+  auteurId    String   @map("auteur_id") @db.VarChar(40)
+  auteurEmail String   @map("auteur_email") @db.VarChar(200)
+  /// « COMMANDE_CONFIRMEE », « COMMANDE_ANNULEE », « DIAGNOSTICS_ACCORDES »,
+  /// « DIAGNOSTICS_RETIRES », « ABONNEMENT_OUVERT », « ABONNEMENT_ARRETE », « ADRESSE_CHANGEE ».
+  action      String   @db.VarChar(30)
+  /// Le compte touché, s'il y en a un.
+  compteId    String?  @map("compte_id") @db.VarChar(40)
+  /// Sur quoi : l'adresse du compte, la référence de la commande, le nom du diagnostic.
+  cible       String   @db.VarChar(300)
+  /// Ce qui a été fait, en une phrase.
+  detail      String   @db.VarChar(700)
+  /// D'où : l'adresse IP de la requête.
+  ip          String?  @db.VarChar(60)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([compteId])
+  @@map("journal_admin")
 }

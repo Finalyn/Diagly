@@ -71,13 +71,12 @@ export const ARTICLES: Article[] = [
         id: 'ecrans',
         titre: 'Les écrans de l’application',
         blocs: [
-          { type: 'texte', texte: 'Le menu de gauche donne accès aux sept espaces de l’application.' },
+          { type: 'texte', texte: 'Le menu de gauche donne accès aux six espaces de l’application. Les Métrés n’y figurent pas : ils se font dans un diagnostic, depuis son menu.' },
           {
             type: 'liste',
             items: [
               'Accueil : le dernier diagnostic à reprendre, vos dossiers récents et l’activité du moment.',
               'Diagnostics : la liste de vos dossiers, et la création d’un nouveau.',
-              'Métrés : les plans d’un bâtiment, lus feuille par feuille par l’IA, et leurs quantités.',
               'Base de données : le catalogue d’ouvrages CFC, ses prix et ses textes.',
               'Paramètres : votre compte, votre entreprise, et votre équipe (membres, invitations, rôles).',
               'Intégrations : clés d’API, webhooks, connecteurs.',
@@ -798,7 +797,7 @@ export const TUTORIELS: Tutoriel[] = [
   {
     slug: 'metres',
     titre: 'Métrés : de vos plans aux quantités',
-    objectif: 'Déposer les plans d’un bâtiment, valider ce que l’IA y mesure, puis reporter les quantités dans le dossier.',
+    objectif: 'Ajouter les plans d’un diagnostic, valider ce que l’IA y mesure, puis reporter les quantités dans le dossier.',
     duree: '20 min',
     niveau: 'Intermédiaire',
     prerequis: [
@@ -806,8 +805,8 @@ export const TUTORIELS: Tutoriel[] = [
       'Un ordinateur ou un iPad pour valider et corriger : sur iPhone, les métrés se lisent sans se corriger.',
     ],
     etapes: [
-      { titre: 'Déposer les plans et choisir le bâtiment', detail: 'Ouvrez Métrés, dans le menu de gauche ou par la tuile de l’accueil, et glissez vos PDF ou vos images sur la zone de dépôt. Diagly demande pour quel bâtiment : un nouveau, créé tout de suite sous un nom provisoire que le cartouche complétera, ou un dossier existant, dont les plans s’ajoutent aux siens. Depuis un dossier, l’entrée Métrés de son menu ouvre directement ses plans.', ecran: 'Métrés' },
-      { titre: 'Ou scanner un plan papier', detail: 'Scanner un plan ouvre, dans l’app iPhone et iPad, le scanner de documents d’iOS, qui trouve et redresse la feuille. Ailleurs, prenez une photo ou choisissez-en une, puis vérifiez ses quatre coins. Indiquez le format de la feuille, A3 par défaut : c’est lui qui donne l’échelle. Le PDF obtenu suit le même chemin qu’un dépôt.', ecran: 'Métrés > Scanner un plan' },
+      { titre: 'Ouvrir les Métrés du diagnostic', detail: 'Les Métrés se font dans un diagnostic : un métré concerne toujours un bâtiment. Ouvrez le diagnostic, puis Métrés dans son menu, à gauche, sous Bâtiment : l’espace de travail s’ouvre en plein écran. Ajouter, au-dessus de la liste des feuilles, prend vos PDF ou vos images, plusieurs à la fois ; ils s’ajoutent aux plans du dossier. Pour un nouveau bâtiment, créez d’abord le diagnostic : le départ « plans d’architecte » range vos plans dans le dossier dès la création.', ecran: 'Diagnostic > Métrés' },
+      { titre: 'Ou scanner un plan papier', detail: 'Ajouter, puis Scanner un plan papier, ouvre, dans l’app iPhone et iPad, le scanner de documents d’iOS, qui trouve et redresse la feuille. Ailleurs, prenez une photo ou choisissez-en une, puis vérifiez ses quatre coins. Indiquez le format de la feuille, A3 par défaut : c’est lui qui donne l’échelle. Le PDF obtenu suit le même chemin qu’un fichier ajouté.', ecran: 'Diagnostic > Métrés > Ajouter > Scanner un plan papier' },
       { titre: 'Laisser l’IA lire chaque feuille', detail: 'L’espace de travail s’ouvre et l’analyse démarre seule, feuille après feuille : travaillez sur une feuille prête pendant que les autres se traitent, ou revenez plus tard. L’IA lit le numéro et le titre au cartouche, le type de vue, l’étage et les étages identiques représentés, et l’échelle imprimée, qu’elle vérifie sur une cote. Elle propose les pièces, les façades, les fenêtres et les portes, et compte les éléments : portes, fenêtres, balcons, cuisines, appareils sanitaires. Tout arrive à valider : rien ne compte dans les totaux avant votre validation.', ecran: 'Métrés > Espace de travail' },
       { titre: 'Vérifier les échelles', detail: 'Dans la liste des feuilles, à gauche, une pastille donne l’état de chaque échelle. Vérifiée : confirmée par une cote, posée d’office. À vérifier : ouvrez la feuille et choisissez Vérifier et poser, ou posez toutes celles qui restent avec Poser les échelles proposées. Incohérente : l’échelle imprimée et la cote se contredisent, à vous de choisir. Sans échelle, tracez un trait sur une cote connue avec l’outil Étalonner : rien ne se mesure sur une feuille qui n’en a pas.', ecran: 'Métrés > Feuilles' },
       { titre: 'Corriger ce que l’IA a lu', detail: 'Le crayon d’une feuille corrige son titre, son type de vue, son étage et le nombre d’étages identiques qu’elle représente : un étage type valable pour trois étages compte trois fois. La flèche relance l’analyse d’une feuille, ce qui est déjà validé restant en place ; la corbeille retire un document et tous ses métrés.', ecran: 'Métrés > Feuilles' },

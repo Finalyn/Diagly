@@ -58,15 +58,15 @@ export function accuseCommande(c: CommandePourMail): MailCommande {
     titre: `Merci ${echapper(prenom(c.nom))}, votre commande est enregistrée`,
     paragraphes: [
       "Nous la confirmons par e-mail, avec la facture et sa QR-facture, à régler par virement.",
-      "En attendant, vous pouvez créer votre compte et ouvrir votre premier dossier.",
+      "Dès cette confirmation, vos diagnostics sont disponibles dans votre compte.",
     ],
     details: lignes(c),
-    bouton: { libelle: "Créer mon compte", url: `${site()}/register?email=${encodeURIComponent(c.email)}` },
+    bouton: { libelle: "Ouvrir Diagly", url: `${site()}/app/dashboard` },
     apres: [
       "Les prix sont en francs suisses ; la TVA applicable figure sur la facture.",
       "Une question, une correction ? Répondez simplement à ce message.",
     ],
-    pied: "Vous recevez ce message parce qu’une commande a été passée sur diagly.ch avec cette adresse.",
+    pied: "Vous recevez ce message parce qu’une commande a été passée sur diagly.ch, depuis votre compte, avec cette adresse.",
   };
   return {
     to: c.email,
@@ -77,15 +77,51 @@ export function accuseCommande(c: CommandePourMail): MailCommande {
   };
 }
 
-/** À l'équipe : une commande est arrivée, à confirmer et à facturer. */
-export function avisCommande(c: CommandePourMail): MailCommande {
+/**
+ * Au client : Finalyn a confirmé sa commande, ses diagnostics sont sur son
+ * compte (routes/admin.ts). La facture part à part, de la main de Finalyn.
+ */
+export function confirmationCommande(c: CommandePourMail): MailCommande {
+  const abonnement = c.offre === "PRO";
+  const diag = c.quantite > 1 ? "diagnostics" : "diagnostic";
+  const contenu: Contenu = {
+    surtitre: "Commande confirmée",
+    titre: abonnement
+      ? `${echapper(prenom(c.nom))}, votre abonnement est ouvert`
+      : `${echapper(prenom(c.nom))}, ${c.quantite > 1 ? "vos diagnostics sont disponibles" : "votre diagnostic est disponible"}`,
+    paragraphes: [
+      abonnement
+        ? `Votre compte reçoit ${c.quantite} ${diag} chaque mois, pendant 12 mois. Ceux du premier mois sont disponibles dès maintenant.`
+        : `Votre compte est crédité de ${c.quantite} ${diag}. Chaque diagnostic créé en utilise un.`,
+      "La facture, avec sa QR-facture, vous parvient par e-mail.",
+    ],
+    details: lignes(c),
+    bouton: { libelle: "Créer un diagnostic", url: `${site()}/app/projects/new` },
+    apres: ["Une question ? Répondez simplement à ce message."],
+    pied: "Vous recevez ce message parce qu’une commande passée sur diagly.ch, depuis votre compte, vient d’être confirmée.",
+  };
+  return {
+    to: c.email,
+    subject: `Commande ${c.reference} confirmée`,
+    html: gabaritDemo(contenu),
+    text: texte(contenu),
+    replyTo: env.COMMANDES_EMAIL,
+  };
+}
+
+/** À l'équipe : une commande est arrivée, à confirmer et à facturer. `compte` : l'e-mail du compte qui a commandé. */
+export function avisCommande(c: CommandePourMail, compte: string): MailCommande {
   const contenu: Contenu = {
     surtitre: "Nouvelle commande",
     titre: `${echapper(c.societe)} : ${echapper(libelleCommande(c.offre as Offre, c.quantite))}`,
-    paragraphes: ["Une commande vient d’être passée sur le site. Elle reste à confirmer par écrit et à facturer."],
+    paragraphes: [
+      "Une commande vient d’être passée sur le site. Elle reste à facturer, et à confirmer dans Diagly : c’est la confirmation qui crédite le compte du client.",
+    ],
+    bouton: { libelle: "Ouvrir les commandes", url: `${site()}/app/admin` },
     details: [
       ...lignes(c),
       ["Contact", `${echapper(c.nom)}<br>${echapper(c.email)}${c.telephone ? `<br>${echapper(c.telephone)}` : ""}`],
+      ["Compte Diagly", echapper(compte)],
       ...(c.message ? [["Message", echapper(c.message).replace(/\n/g, "<br>")] as [string, string]] : []),
     ],
     pied: "Répondre à ce message écrit au client.",

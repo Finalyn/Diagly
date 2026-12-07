@@ -1,3 +1,4 @@
+import { prendreLaSuite } from '@/lib/suite'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { Loader2, Mail, Lock, Eye, EyeOff } from 'lucide-react'
@@ -36,7 +37,7 @@ export function Login() {
 
   const finishAuth = (res: AuthResponse) => {
     setAuth(res.user, res.accessToken, res.refreshToken)
-    const redirectTo = (location.state as { from?: string } | null)?.from ?? '/app/dashboard'
+    const redirectTo = prendreLaSuite() ?? (location.state as { from?: string } | null)?.from ?? '/app/dashboard'
     navigate(redirectTo, { replace: true })
   }
 

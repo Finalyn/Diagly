@@ -1,3 +1,4 @@
+import { prendreLaSuite } from '@/lib/suite'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
@@ -36,7 +37,7 @@ export function Register() {
         companyName: companyName || undefined,
       })
       setAuth(res.user, res.accessToken, res.refreshToken)
-      navigate('/app/dashboard', { replace: true })
+      navigate(prendreLaSuite() ?? '/app/dashboard', { replace: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Erreur lors de la création du compte')
     } finally {
@@ -93,7 +94,7 @@ export function Register() {
         <>
           <OrDivider label="ou continuer avec" />
           <ConnexionNative
-            onCompte={(r) => { setAuth(r.user, r.accessToken, r.refreshToken); navigate('/app/dashboard', { replace: true }) }}
+            onCompte={(r) => { setAuth(r.user, r.accessToken, r.refreshToken); navigate(prendreLaSuite() ?? '/app/dashboard', { replace: true }) }}
             // Un compte déjà existant, protégé par la 2FA : le code se saisit sur
             // l'écran de connexion.
             onDoubleAuth={(etape) => navigate('/login', { replace: true, state: { ticket: etape.ticket, method: etape.method, email: etape.email } })}

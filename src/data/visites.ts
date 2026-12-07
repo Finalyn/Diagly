@@ -52,10 +52,11 @@ export interface Visite {
 /**
  * L'espace de travail des Métrés, présent ou non.
  *
- * La visite des Métrés passe par la page des métrés, puis entre dans l'espace
- * de travail d'un bâtiment, qui prend tout l'écran. Lancée depuis l'espace de
- * travail, ou proposée à son ouverture, elle saute ce qui se montre sur la
- * page : on ne demande pas d'ouvrir un métré à qui est dedans.
+ * Les Métrés se font dans un diagnostic : la visite passe par le menu du
+ * dossier, puis entre dans l'espace de travail du bâtiment, qui prend tout
+ * l'écran. Lancée depuis l'espace de travail, ou proposée à son ouverture,
+ * elle saute ce qui se montre avant : on ne demande pas d'ouvrir les Métrés à
+ * qui est dedans.
  */
 const ESPACE_METRES = '[data-visite="metres-espace"]'
 
@@ -130,12 +131,6 @@ export const VISITES: Visite[] = [
         cote: 'droite',
         titre: 'Vos diagnostics',
         texte: 'La liste de vos dossiers. Un diagnostic, c’est un bâtiment : son relevé, son chiffrage, ses rapports. Un dossier s’ouvre directement sur son relevé.',
-      },
-      {
-        cible: '[data-visite="nav-metres"]',
-        cote: 'droite',
-        titre: 'Les métrés',
-        texte: 'Déposez les plans d’un bâtiment : l’IA lit chaque feuille et propose ce qu’elle y mesure, vous validez, et les quantités partent dans le dossier. La visite « Métrés » vous montre l’outil.',
       },
       {
         cible: '[data-visite="nouveau"]',
@@ -506,53 +501,36 @@ export const VISITES: Visite[] = [
   {
     id: 'metres',
     titre: 'Métrés',
-    objectif: 'Déposer des plans, valider ce que l’IA y mesure, lire les quantités et les reporter au dossier.',
+    objectif: 'Ajouter les plans d’un diagnostic, valider ce que l’IA y mesure, lire les quantités et les reporter au dossier.',
     duree: '4 min',
     icone: 'metres',
     tutoriel: 'metres',
     etapes: [
       {
         titre: 'Des plans aux quantités',
-        texte: 'Déposez les plans d’un bâtiment : l’IA lit chaque feuille et propose ce qu’elle y mesure. Vous validez, les quantités s’additionnent étage par étage, puis partent dans le dossier. Je vous montre le chemin.',
+        texte: 'Les Métrés se font dans un diagnostic : vous y ajoutez les plans du bâtiment, l’IA lit chaque feuille et propose ce qu’elle y mesure. Vous validez, les quantités s’additionnent étage par étage, puis partent dans le dossier. Je vous montre le chemin.',
       },
       {
-        // Dans un dossier, son menu remplace celui de l'application : son entrée Métrés y mène aussi.
-        cible: '[data-visite="nav-metres"], [data-visite="onglet-plans"]',
+        // Hors d'un dossier, le menu Métrés n'existe pas : on passe d'abord par la liste des diagnostics.
+        cible: '[data-visite="nav-projects"]',
         cote: 'droite',
-        sauterSi: `[data-visite="metres-depot"], ${ESPACE_METRES}`,
+        sauterSi: `[data-visite="onglet-plans"], ${ESPACE_METRES}`,
+        titre: 'Ouvrez un diagnostic',
+        texte: 'Un métré concerne toujours un bâtiment. Ouvrez la liste de vos diagnostics, puis le dossier du bâtiment dont vous avez les plans. Vous n’en avez pas encore ? Créez-le avec Nouveau diagnostic : le départ « plans d’architecte » range vos plans dans le dossier dès la création.',
+      },
+      {
+        cible: '[data-visite="onglet-plans"]',
+        cote: 'droite',
+        sauterSi: ESPACE_METRES,
         titre: 'Ouvrez Métrés',
-        texte: 'Dans le menu de gauche, ou par la tuile Métrés de l’accueil ; dans un dossier, son entrée Métrés ouvre directement ses plans. Cliquez dessus.',
+        texte: 'Dans le menu du dossier, à gauche, sous Bâtiment : Métrés ouvre l’espace de travail de ses plans, en plein écran. Cliquez dessus.',
         avanceAuClic: true,
       },
       {
-        route: '/app/metres',
-        cible: '[data-visite="metres-depot"]',
-        cote: 'bas',
-        sauterSi: ESPACE_METRES,
-        titre: 'Déposez les plans',
-        texte: 'Glissez ici les PDF ou les images d’un bâtiment, ou choisissez-les. Diagly demande pour quel bâtiment : un nouveau, créé tout de suite, ou un dossier existant. L’espace de travail s’ouvre ensuite, et l’analyse démarre seule.',
-      },
-      {
-        cible: '[data-visite="metres-scanner"]',
-        cote: 'bas',
-        sauterSi: ESPACE_METRES,
-        titre: 'Un plan papier ? Scannez-le',
-        texte: 'Dans l’app iPhone et iPad, le scanner de documents redresse la feuille ; ailleurs, une photo dont vous vérifiez les coins. Le format de la feuille, A3 par défaut, donne l’échelle. Sur un scan, rien ne s’aimante aux traits : vérifiez chaque zone.',
-      },
-      {
-        cible: '[data-visite="metres-liste"]',
-        cote: 'haut',
-        sauterSi: ESPACE_METRES,
-        titre: 'Vos métrés',
-        texte: 'Un métré par bâtiment, avec où en est son analyse et ce qui attend d’être validé.',
-      },
-      {
-        cible: '[data-visite="metres-carte"]',
+        cible: '[data-visite="metres-ajouter"]',
         cote: 'droite',
-        sauterSi: ESPACE_METRES,
-        titre: 'Entrez dans un métré',
-        texte: 'Cliquez sur un métré pour ouvrir son espace de travail. Si vous n’en avez pas encore, continuez : je vous décris ce qui vous y attend.',
-        avanceAuClic: true,
+        titre: 'Ajoutez les plans',
+        texte: 'Ajouter prend vos PDF ou vos images, plusieurs à la fois, ou scanne un plan papier : dans l’app iPhone et iPad, le scanner de documents redresse la feuille ; ailleurs, une photo dont vous vérifiez les coins. L’analyse démarre seule. Sur un scan, rien ne s’aimante aux traits : vérifiez chaque zone.',
       },
       {
         cible: '[data-visite="metres-feuilles"]',

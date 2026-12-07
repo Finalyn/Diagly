@@ -175,9 +175,7 @@ export class MoteurMetres {
 
   private nomDuDossier(): string {
     const fiche = this.queryClient?.getQueryData<{ project?: { name?: string } }>(['project', this.projectId])
-    if (fiche?.project?.name) return fiche.project.name
-    const metres = this.queryClient?.getQueryData<{ metres?: { projectId: string; nom: string }[] }>(['metres'])
-    return metres?.metres?.find((m) => m.projectId === this.projectId)?.nom ?? 'Votre dossier'
+    return fiche?.project?.name ?? 'Votre dossier'
   }
 
   /** Compte, après un lot, ses feuilles prêtes et celles en erreur. */
@@ -743,7 +741,6 @@ export class MoteurMetres {
     await api.projects.update(this.projectId, patch)
     void this.queryClient.invalidateQueries({ queryKey: ['project', this.projectId] })
     void this.queryClient.invalidateQueries({ queryKey: ['projects'] })
-    void this.queryClient.invalidateQueries({ queryKey: ['metres'] })
   }
 }
 

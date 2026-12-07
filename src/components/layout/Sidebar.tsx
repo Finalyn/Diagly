@@ -3,11 +3,13 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import {
   Home, ClipboardCheck, Database, Settings, Plus, ChevronRight, Plug, LifeBuoy, Handshake,
-  CircleUser, LogOut, ShieldCheck, Ruler,
+  CircleUser, LogOut, ShieldCheck,
 } from 'lucide-react'
 import { useAuth } from '@/stores/auth'
 import { logout as endSession, confirmerDeconnexion } from '@/lib/session'
 import { initiales, nomAffiche } from '@/lib/reglages'
+import { libelleDuSolde, useLicence } from '@/lib/licence'
+import { estAppNative } from '@/lib/plateforme'
 
 type NavEntry = {
   to?: string
@@ -19,10 +21,11 @@ type NavEntry = {
   visite?: string
 }
 
+// Les Métrés ne sont pas ici : ils se font dans un diagnostic, depuis son menu
+// (DossierSidebar). Un métré concerne toujours un bâtiment.
 const NAV: NavEntry[] = [
   { to: '/app/dashboard', label: 'Accueil', icon: Home, end: true, visite: 'nav-accueil' },
   { to: '/app/projects', label: 'Diagnostics', icon: ClipboardCheck, visite: 'nav-projects' },
-  { to: '/app/metres', label: 'Métrés', icon: Ruler, visite: 'nav-metres' },
   { to: '/app/cfc', label: 'Base de données', icon: Database, visite: 'nav-cfc' },
   { to: '/app/integrations', label: 'Intégrations', icon: Plug, visite: 'nav-integrations' },
   { to: '/app/prestataires', label: 'Prestataires', icon: Handshake, visite: 'nav-partenaires' },
@@ -30,8 +33,13 @@ const NAV: NavEntry[] = [
   { to: '/app/support', label: 'Aide & support', icon: LifeBuoy, visite: 'nav-support' },
 ]
 
+/** L'administration de Finalyn : n'apparaît qu'à ses administrateurs (lib/licence.ts, `admin`). */
+const ADMINISTRATION: NavEntry = { to: '/app/admin', label: 'Administration', icon: ShieldCheck }
+
 /** Panneau de navigation (carte unique) : nav + profil + assistant intégrés. */
 export function Sidebar() {
+  const licence = useLicence().data
+  const entrees = licence?.admin ? [...NAV, ADMINISTRATION] : NAV
 
   return (
     <aside className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/[0.06] bg-white p-3.5 text-sidebar-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_32px_-16px_rgba(0,0,0,0.10)]">
@@ -49,12 +57,27 @@ export function Sidebar() {
       >
         <Plus className="h-4 w-4" />Nouveau diagnostic
       </NavLink>
+      {/* Ce que le compte peut encore créer. Rien pour un compte sans limite :
+          il n'y a rien à compter. La facturation n'existe pas dans l'app
+          iPhone et iPad, où le lien mène au compte. */}
+      {licence && !licence.illimite && (
+        <NavLink
+          to={estAppNative ? '/app/settings?s=compte' : '/app/settings?s=facturation'}
+          data-visite="solde"
+          className={cn(
+            'mt-1.5 block rounded-lg px-2 py-0.5 text-center text-xs transition-colors hover:bg-black/[0.03]',
+            licence.solde > 0 ? 'text-muted-foreground' : 'font-medium text-amber-700',
+          )}
+        >
+          {libelleDuSolde(licence)}
+        </NavLink>
+      )}
 
       {/* Navigation principale */}
       {/* Sur un écran bas, la liste défile plutôt que de pousser le compte et
           l'assistant hors de la carte. */}
       <nav className="-mx-1 mt-4 min-h-0 space-y-1.5 overflow-y-auto px-1">
-        {NAV.map((n) => {
+        {entrees.map((n) => {
           const inner = (
             <>
               <n.icon className="h-5 w-5 shrink-0" strokeWidth={1.7} />

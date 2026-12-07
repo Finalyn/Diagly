@@ -386,15 +386,48 @@ export const api = {
       request<{ ok: boolean }>(`/api/vitrine/demo/reservation/${encodeURIComponent(jeton)}/annuler`, { method: 'POST', body: { motif }, withAuth: false }),
   },
 
-  // La commande passée sur la page Offres (aucun compte, aucun paiement en ligne : la facture suit).
+  // La commande passée sur la page Offres, depuis un compte (aucun paiement en ligne : la facture suit).
   commande: {
     passer: (body: {
       offre: 'UNITE' | 'PRO'; quantite: number
       societe: string; adresse: string; npa: string; localite: string
       nom: string; email: string; telephone?: string; referenceClient?: string; message?: string
-      conditions: true; site?: string
+      conditions: true
     }) =>
-      request<{ ok: boolean; reference?: string; prixUnitaire?: number; mail?: boolean }>('/api/vitrine/commande', { method: 'POST', body, withAuth: false }),
+      request<{ ok: boolean; reference?: string; prixUnitaire?: number; mail?: boolean }>('/api/commandes', { method: 'POST', body }),
+  },
+
+  /** La licence du compte : les diagnostics qu'il peut encore créer (server/src/lib/licence.ts). */
+  licence: {
+    etat: () => request<import('./api-types').LicenceDuCompte>('/api/licence'),
+  },
+
+  /** L'administration de Finalyn : commandes à confirmer, comptes, adresse d'un diagnostic. */
+  admin: {
+    commandes: () =>
+      request<{ commandes: import('./api-types').CommandeAdmin[]; mailConfigured: boolean }>('/api/admin/commandes'),
+    confirmerCommande: (id: string, prevenir: boolean) =>
+      request<{ ok: boolean; prevenu: boolean }>(`/api/admin/commandes/${id}/confirmer`, { method: 'POST', body: { prevenir } }),
+    annulerCommande: (id: string) =>
+      request<{ ok: boolean }>(`/api/admin/commandes/${id}/annuler`, { method: 'POST' }),
+    comptes: (q?: string) =>
+      request<{ comptes: import('./api-types').CompteAdmin[] }>('/api/admin/comptes', { query: { q } }),
+    compte: (id: string) => request<import('./api-types').FicheCompteAdmin>(`/api/admin/comptes/${id}`),
+    accorder: (id: string, body: { quantite: number; note?: string }) =>
+      request<{ ok: boolean }>(`/api/admin/comptes/${id}/lots`, { method: 'POST', body }),
+    retirerLot: (lotId: string) =>
+      request<{ ok: boolean }>(`/api/admin/lots/${lotId}/retirer`, { method: 'POST' }),
+    ouvrirAbonnement: (id: string, body: { parMois: number | null; mois: number | null; note?: string }) =>
+      request<{ ok: boolean }>(`/api/admin/comptes/${id}/abonnements`, { method: 'POST', body }),
+    arreterAbonnement: (abonnementId: string) =>
+      request<{ ok: boolean }>(`/api/admin/abonnements/${abonnementId}/arreter`, { method: 'POST' }),
+    diagnostics: (q: string) =>
+      request<{ diagnostics: import('./api-types').DiagnosticAdmin[] }>('/api/admin/diagnostics', { query: { q } }),
+    changerAdresse: (id: string, body: { address: string; postalCode: string; city: string; canton: string }) =>
+      request<{ project: Pick<ApiProject, 'id' | 'name' | 'address' | 'postalCode' | 'city' | 'canton'> }>(`/api/admin/diagnostics/${id}/adresse`, { method: 'PUT', body }),
+    journal: (compte?: string) =>
+      request<{ lignes: import('./api-types').LigneJournalAdmin[] }>('/api/admin/journal', { query: { compte } }),
+    acces: () => request<import('./api-types').AccesAdmin>('/api/admin/acces'),
   },
 
   // Rapport public en lecture seule (aucune auth requise).
@@ -446,8 +479,6 @@ export const api = {
     update: (id: string, body: CorpsMajPlan) =>
       request<{ plan: ApiPlan }>(`/api/plans/${id}`, { method: 'PUT', body }),
     delete: (id: string) => request<void>(`/api/plans/${id}`, { method: 'DELETE' }),
-    /** Les métrés du compte : un par dossier qui a des plans, sans les annotations. */
-    metres: () => request<{ metres: import('./api-types').ApiMetre[]; count: number }>('/api/plans/metres'),
     /**
      * Analyse du plan par l'IA : échelle, cote de contrôle, zones à valider.
      *

@@ -182,7 +182,7 @@ export const QUESTIONS: { q: string; r: string }[] = [
   },
   {
     q: 'Comment commander Diagly ?',
-    r: 'Depuis la page Offres : vous choisissez l’offre, vous remplissez un court formulaire, et Finalyn confirme votre commande par e-mail, avec la facture et sa QR-facture. Aucun paiement en ligne. Vous pouvez créer votre compte tout de suite.',
+    r: 'Depuis la page Offres : vous choisissez l’offre, vous créez votre compte, puis vous remplissez un court formulaire. Finalyn confirme votre commande par e-mail, avec la facture et sa QR-facture. Aucun paiement en ligne.',
   },
   {
     q: 'Puis-je voir Diagly avant d’acheter ?',
