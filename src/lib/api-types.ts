@@ -827,22 +827,6 @@ export interface BatimentLu {
   type?: BuildingType | null; nbLogements?: number | null; nbEtages?: number | null; nbCages?: number | null
   surfacePlancher?: number | null; surfaceBatie?: number | null; surfaceTerrain?: number | null; perimetre?: number | null
 }
-/** Élément trouvé dans un document, rapproché (ou non) d'un article de la base. */
-export interface ElementLu {
-  source: string
-  articleId: string | null
-  etapeNumero: number | null
-  etat: ElementState | null
-  remarque: string | null
-  annee: number | null
-}
-export interface LectureDocument {
-  estUnBatiment: boolean
-  batiment: BatimentLu
-  elements: ElementLu[]
-  resume: string | null
-  confiance: 'high' | 'medium' | 'low' | null
-}
 export interface EnergieLue {
   sre?: number | null; consumptionHeat?: number | null; consumptionElec?: number | null; energyAgent?: string | null
   classEnvelope?: string | null; classGlobal?: string | null; refYear?: number | null; dateCertificat?: string | null

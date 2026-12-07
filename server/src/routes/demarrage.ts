@@ -17,10 +17,8 @@ import { TachesDeFond } from "../lib/taches-de-fond.js";
 /**
  * Démarrer un diagnostic à partir d'un fichier.
  *
- * Trois portes : les plans d'architecte, dont l'IA lit les mesures du
- * bâtiment (emprise, périmètre, étages, hauteur d'étage, vitrages) ; un
- * document quelconque (ancien rapport, relevé Excel, état des lieux Word ou
- * PDF), dont elle tire le bâtiment et les éléments observés ; ou un
+ * Deux portes : les plans d'architecte, dont l'IA lit les mesures du
+ * bâtiment (emprise, périmètre, étages, hauteur d'étage, vitrages) ; ou un
  * certificat énergétique CECB, dont elle tire le bâtiment, l'étiquette et les
  * mesures recommandées, et, d'un rapport de conseil CECB Plus, ses variantes.
  *
@@ -219,73 +217,6 @@ function rapprocher(articleId: unknown, etapeNumero: unknown, etapesParArticle: 
   const n = typeof etapeNumero === "number" ? etapeNumero : Number(etapeNumero);
   return { articleId: articleId.trim().toUpperCase(), etapeNumero: etapes.includes(n) ? n : etapes[0] };
 }
-
-// ---------------------------------------------------------------- document
-
-router.post("/document", recevoir, async (req, res) => {
-  if (!env.ANTHROPIC_API_KEY) { res.json({ configured: false }); return; }
-  const file = req.file;
-  if (!file) throw badRequest("Aucun fichier reçu.");
-  const contenu = await contenuDuFichier(file);
-  const base = await baseResumee();
-
-  const consigne = `Tu es diagnostiqueur de bâtiments en Suisse romande. Le document ci-dessus décrit un bâtiment : ancien rapport de diagnostic, relevé d'état, état des lieux, tableau Excel de suivi, ou autre.
-
-Extrais :
-1. les informations du bâtiment ;
-2. chaque élément de construction dont le document parle (façade, fenêtres, toiture, chauffage, sanitaires, ascenseur, etc.), avec son état s'il est indiqué.
-
-Rapproche chaque élément d'UN article de la base CFC ci-dessous (par son id) et de l'étape de visite où il se relève (parmi celles de l'article). Si aucun article ne correspond vraiment, mets "articleId": null. N'invente rien : un champ absent du document vaut null.
-
-États : TRES_BON (neuf ou comme neuf), BON (usure normale), MOYEN (entretien ou réparation à prévoir), MAUVAIS (à remplacer, dégâts). Traduis l'échelle du document (notes, couleurs, « à refaire », priorités I/II/III) vers ces quatre états ; null si le document ne dit rien de l'état.
-
-${base.texte}
-
-Réponds UNIQUEMENT par un objet JSON valide, sans texte autour :
-{
- "estUnBatiment": true,
- ${BATIMENT_JSON},
- "elements": [
-  { "source": "libellé tel qu'il apparaît dans le document (court)", "articleId": "A005", "etapeNumero": 1, "etat": "MOYEN", "remarque": "observation utile reprise du document, en une phrase, ou null", "annee": null }
- ],
- "resume": "deux phrases sur ce que contient le document",
- "confiance": "high|medium|low"
-}
-"estUnBatiment" = false si le document ne décrit aucun bâtiment. N'utilise jamais le tiret cadratin.`;
-
-  const { json, tronque } = await demanderAClaude(contenu, consigne, 12_000);
-  const schema = z.object({
-    estUnBatiment: z.boolean().optional(),
-    batiment: batimentSchema.optional(),
-    elements: z.array(z.object({
-      source: z.string().max(300).catch(""), articleId: z.unknown(), etapeNumero: z.unknown(),
-      etat, remarque: str.catch(null), annee: int.catch(null),
-    }).passthrough()).max(300).catch([]),
-    resume: str.catch(null),
-    confiance: z.enum(["high", "medium", "low"]).nullable().optional().catch(null),
-  }).passthrough();
-  const lu = json ? schema.safeParse(json) : null;
-  if (!lu || !lu.success) { res.json({ configured: true, lecture: null, tronque }); return; }
-
-  const elements = lu.data.elements.map((e) => ({
-    source: e.source,
-    ...rapprocher(e.articleId, e.etapeNumero, base.etapesParArticle),
-    etat: e.etat ?? null,
-    remarque: e.remarque ?? null,
-    annee: e.annee ?? null,
-  }));
-  res.json({
-    configured: true,
-    tronque,
-    lecture: {
-      estUnBatiment: lu.data.estUnBatiment !== false,
-      batiment: lu.data.batiment ?? {},
-      elements,
-      resume: lu.data.resume ?? null,
-      confiance: lu.data.confiance ?? null,
-    },
-  });
-});
 
 // ---------------------------------------------------------------- CECB
 

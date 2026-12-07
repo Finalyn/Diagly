@@ -689,8 +689,6 @@ export const api = {
       const depart = await envoyerFichiers<Resultat & { enCours?: string }>('/api/demarrage/plans', files)
       return suivreLaLecture('plans', depart, signal, 'La lecture des plans prend trop de temps. Réessayez avec moins de pages.')
     },
-    document: (file: File) =>
-      envoyerFichier<{ configured: boolean; tronque?: boolean; lecture?: import('./api-types').LectureDocument | null }>('/api/demarrage/document', file),
     /** Un rapport de conseil CECB Plus se lit en plusieurs minutes : en tâche de fond, comme les plans. */
     cecb: async (file: File, signal?: AbortSignal) => {
       type Resultat = { configured: boolean; tronque?: boolean; refus?: boolean; lecture?: import('./api-types').LectureCecb | null }

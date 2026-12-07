@@ -17,7 +17,7 @@ import { localisationDeLaZone } from './base-cfc/catalogue'
 import { computeCost, computeCostFromPrice, etatChiffre, workForState, STATE_PRIORITY } from './diagnostic-auto'
 import type { ChampsDesPlans } from './demarrage-plans'
 
-export type SourceImport = 'document' | 'cecb'
+export type SourceImport = 'cecb'
 
 /**
  * Ce qu'il faut savoir des valeurs publiques, dit au moment du choix et

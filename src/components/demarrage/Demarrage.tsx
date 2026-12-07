@@ -1,5 +1,5 @@
 /**
- * Les quatre façons de commencer un diagnostic, et la relecture d'un fichier
+ * Les trois façons de commencer un diagnostic, et la relecture d'un fichier
  * lu par l'IA.
  *
  * Les plans d'architecte viennent en premier : c'est le départ recommandé,
@@ -11,20 +11,18 @@
  * l'adresse, puis les registres fédéraux. La carte le dit sans détour : ces
  * valeurs sont des estimations, et les métrés qui en découlent aussi.
  *
- * Les deux derniers départs partent d'un fichier : un document quelconque
- * (ancien rapport, relevé Excel, état des lieux Word ou PDF) ou un certificat
- * énergétique CECB. L'IA en tire le bâtiment et les éléments ; rien n'est
- * créé avant que le diagnostiqueur ait relu, corrigé un article, un état, ou
- * décoché ce qu'il ne veut pas reprendre.
+ * Le dernier départ part d'un certificat énergétique CECB. L'IA en tire le
+ * bâtiment et les éléments ; rien n'est créé avant que le diagnostiqueur ait
+ * relu, corrigé un article, un état, ou décoché ce qu'il ne veut pas reprendre.
  */
 import { useMemo, useRef, useState } from 'react'
-import { PenLine, FileText, Zap, Upload, Loader2, AlertCircle, AlertTriangle, ArrowLeft, ArrowRight, RotateCcw, Ruler } from 'lucide-react'
+import { PenLine, Zap, Upload, Loader2, AlertCircle, AlertTriangle, ArrowLeft, ArrowRight, RotateCcw, Ruler } from 'lucide-react'
 import { Button, Card, CardContent, CardHeader, CardTitle, Select } from '@/components/ui'
 import { api, ApiError } from '@/lib/api'
 import { useBaseCfc } from '@/lib/base-cfc/requete'
 import { buildingTypeLabels } from '@/data/mock'
 import { cn } from '@/lib/utils'
-import type { ApiBaseCfc, BatimentLu, ElementState, LectureCecb, LectureDocument, ModeMesureCecb, VarianteCecbLue } from '@/lib/api-types'
+import type { ApiBaseCfc, BatimentLu, ElementState, LectureCecb, ModeMesureCecb, VarianteCecbLue } from '@/lib/api-types'
 import {
   AVERTISSEMENT_VALEURS_PUBLIQUES, aUneAmelioration, chaineDeVariantes, lettreDeClasse,
   type ImportPret, type ReleveRetenu, type SourceImport,
@@ -61,12 +59,6 @@ const CHOIX: Choix[] = [
     texte: 'Saisissez l’adresse : les registres fédéraux proposent l’année, les surfaces et les étages, que vous pouvez remplacer par vos propres valeurs.',
     detail: AVERTISSEMENT_VALEURS_PUBLIQUES, avertissement: true,
     action: 'Saisir l’adresse',
-  },
-  {
-    id: 'document', icone: FileText, titre: 'Importer un document',
-    texte: 'Un ancien rapport, un relevé Excel, un état des lieux Word ou PDF.',
-    detail: 'Le bâtiment et les éléments décrits sont repris, avec leur état, pour être vérifiés sur place.',
-    action: 'Choisir le fichier',
   },
   {
     id: 'cecb', icone: Zap, titre: 'Ajout via CECB Plus',
@@ -131,11 +123,9 @@ export function ChoixDepart({ onChoisir }: { onChoisir: (d: Depart) => void }) {
 
 // ---------------------------------------------------------------- import
 
-type Lecture =
-  | { source: 'document'; fichier: string; data: LectureDocument }
-  | { source: 'cecb'; fichier: string; data: LectureCecb }
+type Lecture = { source: 'cecb'; fichier: string; data: LectureCecb }
 
-export function ImportFichier({ source, onRetour, onPret }: { source: SourceImport; onRetour: () => void; onPret: (imp: ImportPret) => void }) {
+export function ImportFichier({ onRetour, onPret }: { onRetour: () => void; onPret: (imp: ImportPret) => void }) {
   const [lecture, setLecture] = useState<Lecture | null>(null)
   const [enCours, setEnCours] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
@@ -145,23 +135,15 @@ export function ImportFichier({ source, onRetour, onPret }: { source: SourceImpo
   const lire = async (file: File) => {
     setErreur(null); setEnCours(file.name)
     try {
-      if (source === 'cecb') {
-        const r = await api.demarrage.cecb(file)
-        if (!r.configured) throw new Error('La lecture par l’assistant n’est pas activée sur ce serveur.')
-        if (!r.lecture) {
-          throw new Error(r.tronque
-            ? 'Le rapport est trop long pour être lu en une fois. Retirez les annexes qui ne décrivent ni le bâtiment ni les variantes.'
-            : 'Le certificat n’a pas pu être lu. Vérifiez qu’il s’agit d’un PDF lisible, et non d’un scan flou.')
-        }
-        if (!r.lecture.estUnCertificat) throw new Error('Ce PDF ne ressemble pas à un certificat énergétique.')
-        setLecture({ source: 'cecb', fichier: file.name, data: r.lecture })
-      } else {
-        const r = await api.demarrage.document(file)
-        if (!r.configured) throw new Error('La lecture par l’assistant n’est pas activée sur ce serveur.')
-        if (!r.lecture) throw new Error(r.tronque ? 'Le document est trop long pour être lu en une fois. Essayez avec la partie qui décrit le bâtiment.' : 'Le document n’a pas pu être lu.')
-        if (!r.lecture.estUnBatiment) throw new Error('Ce document ne semble décrire aucun bâtiment.')
-        setLecture({ source: 'document', fichier: file.name, data: r.lecture })
+      const r = await api.demarrage.cecb(file)
+      if (!r.configured) throw new Error('La lecture par l’assistant n’est pas activée sur ce serveur.')
+      if (!r.lecture) {
+        throw new Error(r.tronque
+          ? 'Le rapport est trop long pour être lu en une fois. Retirez les annexes qui ne décrivent ni le bâtiment ni les variantes.'
+          : 'Le certificat n’a pas pu être lu. Vérifiez qu’il s’agit d’un PDF lisible, et non d’un scan flou.')
       }
+      if (!r.lecture.estUnCertificat) throw new Error('Ce PDF ne ressemble pas à un certificat énergétique.')
+      setLecture({ source: 'cecb', fichier: file.name, data: r.lecture })
     } catch (e) {
       setErreur(e instanceof ApiError || e instanceof Error ? e.message : 'Lecture impossible.')
     } finally { setEnCours(null) }
@@ -171,15 +153,13 @@ export function ImportFichier({ source, onRetour, onPret }: { source: SourceImpo
     return <Relecture lecture={lecture} onRecommencer={() => setLecture(null)} onPret={onPret} />
   }
 
-  const accept = source === 'cecb' ? 'application/pdf,.pdf' : '.pdf,.docx,.xlsx,.xlsm,.csv,.txt'
+  const accept = 'application/pdf,.pdf'
   return (
     <Card className="overflow-hidden">
       <CardHeader className="space-y-0 border-b border-black/[0.06] px-5 py-3.5">
-        <CardTitle className="text-base">{source === 'cecb' ? 'Ajout via CECB Plus' : 'Importer un document'}</CardTitle>
+        <CardTitle className="text-base">Ajout via CECB Plus</CardTitle>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          {source === 'cecb'
-            ? 'Le certificat énergétique cantonal (CECB®) ou le rapport de conseil CECB Plus, en PDF. Le bâtiment, l’étiquette et les mesures sont repris.'
-            : 'Ancien rapport, relevé Excel, état des lieux Word ou PDF. Le bâtiment et les éléments décrits sont repris.'}
+          Le certificat énergétique cantonal (CECB®) ou le rapport de conseil CECB Plus, en PDF. Le bâtiment, l’étiquette et les mesures sont repris.
         </p>
       </CardHeader>
       <CardContent className="space-y-4 p-5">
@@ -195,9 +175,7 @@ export function ImportFichier({ source, onRetour, onPret }: { source: SourceImpo
               <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
               <p className="mt-3 text-sm font-medium">Lecture de « {enCours} »</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {source === 'cecb'
-                  ? 'L’assistant Diagly lit le certificat et le rapproche de votre base. Un rapport de conseil CECB Plus demande plusieurs minutes : vous pouvez rester sur cette page.'
-                  : 'L’assistant Diagly lit le document et le rapproche de votre base. Quelques secondes, parfois une minute.'}
+                L’assistant Diagly lit le certificat et le rapproche de votre base. Un rapport de conseil CECB Plus demande plusieurs minutes : vous pouvez rester sur cette page.
               </p>
             </>
           ) : (
@@ -205,7 +183,7 @@ export function ImportFichier({ source, onRetour, onPret }: { source: SourceImpo
               <Upload className="h-7 w-7 text-muted-foreground" strokeWidth={1.5} />
               <p className="mt-3 text-sm font-medium">Déposez le fichier ici</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {source === 'cecb' ? 'PDF, 12 Mo au plus' : 'PDF, Word (.docx), Excel (.xlsx), CSV. 12 Mo au plus.'}
+                PDF, 12 Mo au plus
               </p>
               <Button variant="outline" className="mt-4" onClick={() => input.current?.click()}>Choisir un fichier</Button>
             </>
@@ -216,7 +194,7 @@ export function ImportFichier({ source, onRetour, onPret }: { source: SourceImpo
         {erreur && (
           <p className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{erreur}</p>
         )}
-        {source === 'cecb' && <p className="text-[11px] leading-relaxed text-muted-foreground">{MENTION_CECB}</p>}
+        <p className="text-[11px] leading-relaxed text-muted-foreground">{MENTION_CECB}</p>
         <div className="flex justify-start">
           <Button variant="ghost" onClick={onRetour} disabled={!!enCours}><ArrowLeft className="h-4 w-4" />Changer de point de départ</Button>
         </div>
@@ -282,12 +260,6 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
   const baseQuery = useBaseCfc()
   const base = baseQuery.data
   const [lignes, setLignes] = useState<Ligne[]>(() => {
-    if (lecture.source === 'document') {
-      return lecture.data.elements.map((e, i) => ({
-        cle: i, source: e.source, remarque: e.remarque, annee: e.annee,
-        articleId: e.articleId ?? '', etapeNumero: e.etapeNumero, etat: e.etat ?? '', garder: !!e.articleId,
-      }))
-    }
     if (lecture.data.variantes?.length) {
       // Toutes les mesures de toutes les variantes : celles de la variante
       // retenue s'affichent, les corrections valent aussi pour les autres.
@@ -308,7 +280,7 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
       articleId: m.articleId ?? '', etapeNumero: m.etapeNumero, etat: '', garder: !!m.articleId,
     }))
   })
-  const variantes = useMemo(() => (lecture.source === 'cecb' ? lecture.data.variantes ?? [] : []), [lecture])
+  const variantes = useMemo(() => lecture.data.variantes ?? [], [lecture])
   const conseil = variantes.length > 0
   // Aucune variante n'est retenue d'office : c'est le choix du diagnostiqueur.
   const [retenue, setRetenue] = useState<string | null>(variantes.length === 1 ? variantes[0].code : null)
@@ -332,11 +304,11 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
     source: lecture.source,
     fichier: lecture.fichier,
     batiment: lecture.data.batiment,
-    energie: lecture.source === 'cecb' ? lecture.data.energie : null,
-    mesures: lecture.source === 'cecb' ? lecture.data.mesures.map((m) => ({ label: m.label, priorite: m.priorite })) : [],
+    energie: lecture.data.energie,
+    mesures: lecture.data.mesures.map((m) => ({ label: m.label, priorite: m.priorite })),
     confiance,
     releves: retenues.map(enReleve),
-    entrees: lecture.source === 'cecb' && (lecture.data.entrees?.length ?? 0) > 1 ? lecture.data.entrees : undefined,
+    entrees: (lecture.data.entrees?.length ?? 0) > 1 ? lecture.data.entrees : undefined,
     conseil: conseil && retenue ? {
       retenue: { code: retenue, nom: variantes.find((v) => v.code === retenue)?.nom ?? `Variante ${retenue}` },
       variantes,
@@ -348,11 +320,11 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
           mesures: lignes.filter((l) => l.variante && sienne.includes(l.variante) && l.garder && l.articleId && l.etapeNumero).map(enReleve),
         }
       }),
-      remarques: lecture.source === 'cecb' ? lecture.data.remarques ?? [] : [],
+      remarques: lecture.data.remarques ?? [],
     } : undefined,
   })
-  const remarques = lecture.source === 'cecb' ? lecture.data.remarques ?? [] : []
-  const entrees = lecture.source === 'cecb' ? lecture.data.entrees ?? [] : []
+  const remarques = lecture.data.remarques ?? []
+  const entrees = lecture.data.entrees ?? []
 
   return (
     <div className="space-y-4">
@@ -367,8 +339,6 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
           <Button size="sm" variant="ghost" className="shrink-0" onClick={onRecommencer}><RotateCcw className="h-3.5 w-3.5" />Autre fichier</Button>
         </CardHeader>
         <CardContent className="space-y-5 p-5">
-          {lecture.source === 'document' && lecture.data.resume && <p className="text-sm text-muted-foreground">{lecture.data.resume}</p>}
-
           <section>
             <h3 className="mb-2 text-sm font-semibold">Bâtiment</h3>
             {champs.length === 0 ? (
@@ -400,7 +370,7 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
             </section>
           )}
 
-          {lecture.source === 'cecb' && <EtiquetteLue energie={lecture.data.energie} />}
+          <EtiquetteLue energie={lecture.data.energie} />
 
           {remarques.length > 0 && (
             <section className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -422,13 +392,11 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
 
       <Card className="overflow-hidden">
         <CardHeader className="space-y-0 border-b border-black/[0.06] px-5 py-3.5">
-          <CardTitle className="text-base">{conseil ? `Mesures de la variante ${retenue}` : lecture.source === 'cecb' ? 'Éléments visés par les mesures' : 'Éléments relevés'}</CardTitle>
+          <CardTitle className="text-base">{conseil ? `Mesures de la variante ${retenue}` : 'Éléments visés par les mesures'}</CardTitle>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {conseil
               ? 'Chaque mesure devient un relevé. Mauvais : l’élément est dégradé ou non isolé. Remplacer quand même : il est sain, l’état constaté reste au rapport. Amélioration : isolation, raccordement au chauffage à distance. Les éléments que la variante ne touche pas ne sont pas relevés.'
-              : lecture.source === 'cecb'
-              ? 'Chaque mesure recommandée désigne un élément existant. Il entre dans le diagnostic sans état, à vérifier sur place.'
-              : 'Chaque élément devient un relevé du diagnostic, avec l’état indiqué par le document. Corrigez l’article ou l’état si besoin.'}
+              : 'Chaque mesure recommandée désigne un élément existant. Il entre dans le diagnostic sans état, à vérifier sur place.'}
           </p>
         </CardHeader>
         <CardContent className="p-0">
@@ -439,7 +407,7 @@ function Relecture({ lecture, onRecommencer, onPret }: { lecture: Lecture; onRec
           ) : (
             <div className="divide-y divide-black/[0.05]">
               {visibles.map((l) => (
-                <LigneElement key={l.cle} ligne={l} base={base} articles={articles} cecb={lecture.source === 'cecb'} onChange={(p) => poser(l.cle, p)} />
+                <LigneElement key={l.cle} ligne={l} base={base} articles={articles} cecb onChange={(p) => poser(l.cle, p)} />
               ))}
             </div>
           )}

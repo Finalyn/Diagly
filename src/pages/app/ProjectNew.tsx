@@ -706,8 +706,8 @@ export function ProjectNew() {
       {depart === 'plans' && !importPret && (
         <ImportPlans onRetour={() => setDepart(null)} onPret={appliquerImport} />
       )}
-      {(depart === 'document' || depart === 'cecb') && !importPret && (
-        <ImportFichier source={depart} onRetour={() => setDepart(null)} onPret={appliquerImport} />
+      {depart === 'cecb' && !importPret && (
+        <ImportFichier onRetour={() => setDepart(null)} onPret={appliquerImport} />
       )}
 
       {(depart === 'zero' || importPret) && <>
