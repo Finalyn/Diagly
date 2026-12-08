@@ -1,8 +1,8 @@
-import { Fragment, lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type HTMLAttributes, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, Check, Loader2, AlertCircle, AlertTriangle, Plus, X } from 'lucide-react'
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Select, Badge } from '@/components/ui'
+import { ArrowLeft, Loader2, AlertCircle, AlertTriangle, Plus, X } from 'lucide-react'
+import { Button, Input, Select } from '@/components/ui'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { AddressAutocomplete, type AddressSelection } from '@/components/AddressAutocomplete'
 import { fetchRegistryInfo, type EntreeRegistre } from '@/lib/geoadmin'
@@ -14,7 +14,7 @@ import { AVERTISSEMENT_VALEURS_PUBLIQUES, champsEnergie, relevesPourLeDiagnostic
 // Leaflet et sa feuille de style pesent : la carte ne se charge qu'une fois une
 // adresse saisie, pas a l'ouverture du formulaire.
 const ProjectMap = lazy(() => import('@/components/ProjectMap').then((m) => ({ default: m.ProjectMap })))
-import { computeProjectMetrics, perimeterWarning } from '@/lib/formulas'
+import { perimeterWarning } from '@/lib/formulas'
 import { buildingTypeLabels, type BuildingType } from '@/data/mock'
 import { cn } from '@/lib/utils'
 import { api, ApiError } from '@/lib/api'
@@ -178,38 +178,82 @@ function batimentsALaCreation(liste: EntreeRegistre[] | undefined, form: FormSta
 
 /** Les champs des métrés dont une valeur des registres déclenche l'avertissement. */
 const CHAMPS_DES_METRES: { key: keyof FormState; label: string }[] = [
-  { key: 'builtArea', label: 'surface bâtie' },
+  { key: 'builtArea', label: 'emprise' },
   { key: 'perimeter', label: 'périmètre' },
   { key: 'floorArea', label: 'surface de plancher' },
   { key: 'nbFloors', label: 'étages' },
 ]
 
-function Provenance({ origine }: { origine?: Origine }) {
-  if (!origine) return null
-  const style = {
-    plans: 'bg-[#0167EA]/10 text-[#0167EA]',
-    registre: 'bg-amber-100 text-amber-800',
-    defaut: 'bg-neutral-900/[0.05] text-muted-foreground',
-  }[origine]
-  const libelle = { plans: 'plans', registre: 'registre', defaut: 'par défaut' }[origine]
-  return <span className={cn('ml-1.5 rounded-full px-1.5 py-px align-middle text-[10px] font-medium', style)}>{libelle}</span>
+/** D'où vient une valeur, dit en clair à côté de son nom. */
+const PROVENANCE: Record<Origine, string> = { plans: 'lu sur les plans', registre: 'registre', defaut: 'par défaut' }
+
+/**
+ * Une section du formulaire : son titre et une phrase à gauche, ses champs à
+ * droite. Sur un téléphone, l'un au-dessus de l'autre.
+ */
+function Section({ titre, texte, children, ...rest }: { titre: string; texte?: string; children: ReactNode } & HTMLAttributes<HTMLElement>) {
+  return (
+    <section className="grid gap-x-12 gap-y-4 border-t py-8 md:grid-cols-[14rem_minmax(0,1fr)]" {...rest}>
+      <div>
+        <h2 className="text-[15px] font-semibold">{titre}</h2>
+        {texte && <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{texte}</p>}
+      </div>
+      <div className="min-w-0 space-y-4">{children}</div>
+    </section>
+  )
 }
 
-// Champs requis par étape : c'est ce qui déclenche la notification avant de passer à la suite.
+/**
+ * Un champ : son nom, sa provenance à droite si elle n'est pas la saisie, la
+ * valeur, et une aide au besoin. `champ` donne l'ancre où ramener le curseur
+ * quand il manque (allerAuChamp).
+ */
+function Champ({ champ, label, origine, unite, aide, className, children, ...rest }: {
+  champ?: string
+  label: string
+  origine?: Origine
+  unite?: string
+  aide?: string
+  className?: string
+  children: ReactNode
+} & HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div id={champ ? `champ-${champ}` : undefined} className={className} {...rest}>
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <span className="text-sm font-medium">{label}</span>
+        {origine && <span className="text-[11px] text-muted-foreground">{PROVENANCE[origine]}</span>}
+      </div>
+      <div className="relative">
+        {children}
+        {unite && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{unite}</span>}
+      </div>
+      {aide && <p className="mt-1.5 text-xs text-muted-foreground">{aide}</p>}
+    </div>
+  )
+}
+
+/** Les champs de nombre, sans les flèches du navigateur. */
+const NOMBRE = 'tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
+
+/*
+ * Une seule page, sans étapes : l'adresse, le bâtiment, ses dimensions et les
+ * réglages, puis « Créer le diagnostic ». Choisie dans la liste, l'adresse
+ * remplit le reste depuis les registres ; on relit au lieu de saisir.
+ */
+
+// Champs requis : c'est ce qui déclenche la notification avant la création.
 const REQUIRED: Record<number, { key: keyof FormState; label: string }[]> = {
   1: [
-    { key: 'name', label: 'Nom du diagnostic' },
     { key: 'address', label: 'Adresse' },
     { key: 'postalCode', label: 'Code postal' },
     { key: 'city', label: 'Ville' },
     { key: 'canton', label: 'Canton' },
+    { key: 'name', label: 'Nom du diagnostic' },
     { key: 'yearBuilt', label: 'Année de construction' },
-    { key: 'nbApartments', label: "Nombre d'appartements" },
     { key: 'nbFloors', label: "Nombre d'étages" },
-  ],
-  2: [
+    { key: 'nbApartments', label: 'Nombre de logements' },
+    { key: 'builtArea', label: 'Emprise' },
     { key: 'floorArea', label: 'Surface de plancher' },
-    { key: 'builtArea', label: 'Surface bâtie' },
     { key: 'perimeter', label: 'Périmètre' },
   ],
 }
@@ -226,10 +270,15 @@ const FACULTATIFS: Record<number, { key: keyof FormState; label: string; pourquo
   1: [
     { key: 'renovationYear', label: 'Année de rénovation', pourquoi: 'sans elle, les ouvrages sont vieillis depuis la construction' },
     { key: 'roofType', label: 'Type de toiture', pourquoi: 'sans lui, la surface de toiture n’est pas présumée' },
-  ],
-  2: [
     { key: 'terrainArea', label: 'Surface du terrain', pourquoi: 'elle sert aux aménagements extérieurs' },
   ],
+}
+
+/** « Un champ est resté vide », « Deux champs sont restés vides »… */
+function champsRestesVides(n: number) {
+  if (n <= 1) return 'Un champ est resté vide'
+  const mots = ['', '', 'Deux', 'Trois']
+  return `${mots[n] ?? n} champs sont restés vides`
 }
 
 const isEmpty = (v: unknown) => v === '' || v === null || v === undefined
@@ -292,7 +341,6 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const operationId = searchParams.get('operationId')
-  const [step, setStep] = useState(1)
   const [error, setError] = useState<string | null>(null)
   // Bâtiments supplémentaires ajoutés sur la même fiche (multi-bâtiments).
   const [extras, setExtras] = useState<ExtraBuilding[]>([])
@@ -317,11 +365,19 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
    * et celle de l'adresse choisie. La fiche reçoit leur cumul.
    */
   const [entrees, setEntrees] = useState<{ liste: EntreeRegistre[]; choisie?: string } | null>(null)
+  /** L'adresse ne se trouve pas dans la liste : la fiche s'ouvre quand même, à remplir. */
+  const [saisieLibre, setSaisieLibre] = useState(false)
+  /** Code postal, ville et canton, repliés une fois l'adresse choisie, rouverts pour les corriger. */
+  const [corrigerLieu, setCorrigerLieu] = useState(false)
+  /** Le nom suit l'adresse tant qu'on ne l'a pas écrit soi-même. */
+  const [nomSaisi, setNomSaisi] = useState(false)
+  /** Les réglages rares (hauteur d'étage, vitrages, honoraires…), résumés en une ligne tant qu'on ne les ouvre pas. */
+  const [reglagesOuverts, setReglagesOuverts] = useState(false)
 
   /**
    * Le point de départ : des plans (recommandé), les valeurs publiques ou
-   * personnelles, un document ou un CECB. Tant qu'il n'est pas choisi,
-   * l'écran propose les quatre. Une lecture relue pré-remplit le formulaire ;
+   * personnelles, ou un certificat énergétique. Tant qu'il n'est pas choisi,
+   * l'écran propose les trois. Une lecture relue pré-remplit le formulaire ;
    * un document ou un CECB apporte aussi des relevés, et des plans leurs
    * fichiers, rangés dans le dossier une fois créé.
    */
@@ -339,12 +395,6 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
   })
 
   const n = (v: Num) => (v === '' ? 0 : v)
-
-  const metrics = computeProjectMetrics({
-    perimeter: n(form.perimeter), nbFloors: n(form.nbFloors), floorHeight: n(form.floorHeight),
-    builtArea: n(form.builtArea), floorArea: n(form.floorArea), windowPct: form.windowPct, nbApartments: n(form.nbApartments),
-    facadeArea: n(form.facadeArea),
-  })
 
   const create = useMutation({
     mutationFn: async (): Promise<{ kind: 'single'; projectId: string; releves: number; plansManquants: number } | { kind: 'multi'; operationId: string }> => {
@@ -532,9 +582,9 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
       perimeter: nombre(b.perimetre) || prev.perimeter,
       ...mesures,
     }))
+    if (b.nom?.trim()) setNomSaisi(true)
     setErrors(new Set())
     setImportPret(imp)
-    setStep(1)
   }
 
   const clearError = (...keys: string[]) =>
@@ -546,6 +596,7 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
     })
 
   const update = (field: keyof FormState, value: string | number) => {
+    if (field === 'name') setNomSaisi(true)
     setForm(prev => ({ ...prev, [field]: value }))
     setOrigines(prev => {
       if (!prev[field]) return prev
@@ -563,12 +614,15 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
   const handleAddressSelect = async (sel: AddressSelection) => {
     setForm(prev => ({
       ...prev,
+      // Le nom suit l'adresse tant qu'on ne l'a pas écrit : on le change ensuite si on veut.
+      name: nomSaisi ? prev.name : [sel.address, sel.city].filter(Boolean).join(', ') || prev.name,
       address: sel.address || prev.address,
       postalCode: sel.postalCode || prev.postalCode,
       city: sel.city || prev.city,
       canton: sel.canton || prev.canton,
     }))
-    clearError('address', 'postalCode', 'city', 'canton')
+    setCorrigerLieu(false)
+    clearError('name', 'address', 'postalCode', 'city', 'canton')
     setEnrichNote(null)
     setEntrees(null)
     if (sel.east == null || sel.north == null) return
@@ -603,10 +657,10 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
         : ''
       setEnrichNote(
         retenus.length
-          ? `${immeuble}Pré-rempli automatiquement (registre fédéral RegBL + cadastre) : ${retenus.map(([, , l]) => l).join(', ')}. Vérifiez et ajustez si besoin.${gardes ? ' Les mesures lues sur vos plans sont gardées.' : ''}`
+          ? `${immeuble}Repris des registres fédéraux : relisez les valeurs marquées « registre ».${gardes ? ' Les mesures lues sur vos plans sont gardées.' : ''}`
           : gardes
             ? 'Adresse trouvée. Les mesures lues sur vos plans sont gardées.'
-            : 'Adresse trouvée, mais aucune donnée registre disponible pour ce bâtiment.',
+            : 'Adresse trouvée, mais les registres n’ont rien sur ce bâtiment : remplissez la fiche.',
       )
     } catch {
       setEnrichNote(null)
@@ -651,12 +705,18 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
    * chercher : sur cet écran, il y en a vingt. On va le chercher pour lui.
    */
   const allerAuChamp = (key: string) => {
-    const el = document.getElementById(`champ-${key}`)
-      ?? document.querySelector<HTMLElement>(`[data-champ="${key}"]`)
-    if (!el) return
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    // Le temps que le défilement s'achève : donner le focus avant le ramènerait.
-    window.setTimeout(() => el.querySelector('input')?.focus() ?? el.focus?.(), 400)
+    // Après le rendu : le champ peut s'ouvrir au même moment (le lieu replié).
+    window.setTimeout(() => {
+      const el = document.getElementById(`champ-${key}`)
+        ?? document.querySelector<HTMLElement>(`[data-champ="${key}"]`)
+      if (!el) return
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      // Le temps que le défilement s'achève : donner le focus avant le ramènerait.
+      window.setTimeout(() => {
+        const champ = el.matches('input, select, textarea') ? el : el.querySelector<HTMLElement>('input, select, textarea')
+        champ?.focus({ preventScroll: true })
+      }, 400)
+    }, 0)
   }
 
   const validateStep = (s: number): boolean => {
@@ -676,21 +736,33 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
   const facultatifsVides = (s: number) =>
     (FACULTATIFS[s] ?? []).filter(f => isEmpty(form[f.key]))
 
+  /** Lance la création, si le compte a encore de quoi la faire. */
   const avancer = () => {
-    if (step < 3) setStep(step + 1)
-    else if (manque) setError(`Cette création demande ${besoin} diagnostics, un par bâtiment, et votre compte en a ${licence?.solde ?? 0}. Retirez des bâtiments, ou commandez des diagnostics avant de la lancer.`)
+    if (manque) setError(`Cette création demande ${besoin} diagnostics, un par bâtiment, et votre compte en a ${licence?.solde ?? 0}. Retirez des bâtiments, ou commandez des diagnostics avant de la lancer.`)
     else { setError(null); create.mutate() }
   }
 
-  const goNext = () => {
-    if (!validateStep(step)) return
+  const creer = () => {
+    // Sans adresse, la liste de tout ce qui manque ne dit pas par où commencer.
+    if (!form.address.trim()) {
+      setErrors(new Set(['address']))
+      setStepError('Choisissez d’abord l’adresse dans la liste : elle remplit le reste.')
+      allerAuChamp('address')
+      return
+    }
+    if (!validateStep(1)) return
     // Les oublis ne bloquent pas, ils se confirment, et une seule fois.
-    if (!confirmees.has(step) && facultatifsVides(step).length > 0) { setDemandeOubli(step); return }
+    if (!confirmees.has(1) && facultatifsVides(1).length > 0) { setDemandeOubli(1); return }
     avancer()
   }
 
   const errCls = (key: keyof FormState) =>
     errors.has(key as string) ? 'border-red-400 focus-visible:ring-red-300' : ''
+
+  /** Code postal, localité et canton : repliés en une ligne, sauf pour les corriger. */
+  const lieuOuvert = corrigerLieu || saisieLibre || ['postalCode', 'city', 'canton'].some(k => errors.has(k))
+  // Garde-fou : les données de registre couvrent parfois un îlot entier, pas le bâtiment.
+  const perimetreDouteux = perimeterWarning(n(form.perimeter) || null, n(form.builtArea) || null)
 
   /** Les champs des métrés qui tiennent encore une valeur des registres publics. */
   const depuisLeRegistre = CHAMPS_DES_METRES
@@ -698,20 +770,29 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
     .map((c) => c.label)
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" onClick={() => navigate(-1)}><ArrowLeft className="h-5 w-5" /></Button>
-        <div>
-          <h1 className="text-2xl font-bold">{operationId ? 'Ajouter un bâtiment' : 'Nouveau diagnostic'}</h1>
-          <p className="text-muted-foreground">
-            {!depart
-              ? 'Comment voulez-vous commencer ?'
-              : depart !== 'zero' && !importPret
-                ? (depart === 'plans' ? 'À partir des plans' : depart === 'cecb' ? 'À partir d’un certificat énergétique' : 'À partir d’un document')
-                : `Étape ${step} sur 3${operationId ? " · rattaché à l'opération" : ''}`}
-          </p>
-        </div>
-      </div>
+    <div className="max-w-4xl mx-auto">
+      <header className="mb-8">
+        <button
+          type="button"
+          onClick={() => (depart ? (setImportPret(null), setDepart(null)) : navigate(-1))}
+          disabled={create.isPending}
+          className="mb-5 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" />{depart ? 'Point de départ' : 'Retour'}
+        </button>
+        <h1 className="text-2xl font-semibold tracking-tight">{operationId ? 'Ajouter un bâtiment' : 'Nouveau diagnostic'}</h1>
+        <p className="mt-1 text-muted-foreground">
+          {!depart
+            ? 'Comment voulez-vous commencer ?'
+            : importPret
+              ? (importPret.plans
+                ? `Pré-rempli depuis vos plans (${importPret.fichier}) : vérifiez chaque valeur.`
+                : `Pré-rempli depuis « ${importPret.fichier} » : vérifiez chaque valeur.`)
+              : depart === 'zero'
+                ? 'À partir de l’adresse, avec les valeurs publiques ou les vôtres.'
+                : depart === 'plans' ? 'À partir des plans' : depart === 'cecb' ? 'À partir d’un certificat énergétique' : 'À partir d’un document'}
+        </p>
+      </header>
 
       {!depart && <ChoixDepart onChoisir={setDepart} />}
       {depart === 'plans' && !importPret && (
@@ -722,381 +803,269 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
       )}
 
       {(depart === 'zero' || importPret) && <>
-      {importPret && (
-        <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3 text-sm">
-          {importPret.plans ? (
-            <p className="min-w-0 text-blue-900">
-              Pré-rempli depuis vos plans ({importPret.fichier}). Les mesures lues portent la mention « plans » ; vérifiez chaque champ. En choisissant l’adresse dans la liste proposée, les registres fédéraux complètent l’année et la parcelle sans remplacer vos mesures. Les plans rejoindront le dossier, dans Métrés.
-            </p>
-          ) : (
-            <p className="min-w-0 text-blue-900">
-              Pré-rempli depuis « {importPret.fichier} ». Vérifiez chaque champ ; en choisissant l’adresse dans la liste proposée, les registres fédéraux complètent le reste.
-              {importPret.releves.length > 0 && ` ${importPret.releves.length} relevé${importPret.releves.length > 1 ? 's' : ''} seront créés avec le diagnostic.`}
+        <Section
+          titre="Adresse"
+          texte="Choisie dans la liste, elle situe le bâtiment au registre fédéral, qui remplit le reste."
+          data-visite="adresse"
+        >
+          <div data-champ="address">
+            <AddressAutocomplete
+              autoFocus={!importPret}
+              value={form.address}
+              onChange={v => update('address', v)}
+              onSelect={handleAddressSelect}
+              invalid={errors.has('address')}
+              placeholder="Rue et numéro, localité"
+            />
+          </div>
+
+          {enriching && (
+            <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />Lecture des registres fédéraux…
             </p>
           )}
-          <button className="shrink-0 text-xs font-medium text-blue-700 hover:underline" onClick={() => setImportPret(null)}>
-            {importPret.plans ? 'Changer de plans' : 'Changer de fichier'}
-          </button>
-        </div>
-      )}
+          {!enriching && enrichNote && (
+            <p className="text-sm text-muted-foreground">
+              {enrichNote}
+              {entrees && (
+                <button type="button" onClick={garderLEntreeSeule} className="ml-1 font-medium text-primary hover:underline">
+                  Ne garder que {entrees.liste.find(e => e.egid === entrees.choisie)?.adresse ?? "l'entrée choisie"}
+                </button>
+              )}
+            </p>
+          )}
 
-      {/* Sur iPad debout (variante « tablette »), les étapes s'empilent, reliées
-          par un trait vertical : en ligne, elles s'étalaient sur toute la largeur. */}
-      <div className="flex items-center gap-2 mb-6 tablette:flex-col tablette:items-start tablette:gap-0">
-        {[1, 2, 3].map(s => (
-          <Fragment key={s}>
-            <div className="flex shrink-0 items-center gap-2 tablette:gap-3">
-              <div className={`h-8 w-8 rounded-full flex items-center justify-center text-sm font-medium ${s < step ? 'bg-green-500 text-white' : s === step ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
-                {s < step ? <Check className="h-4 w-4" /> : s}
-              </div>
-              <span className={`hidden text-sm sm:inline ${s === step ? 'font-medium' : 'text-muted-foreground'}`}>
-                {s === 1 ? 'Informations' : s === 2 ? 'Surfaces' : 'Récapitulatif'}
-              </span>
-            </div>
-            {s < 3 && <div className="h-0.5 w-6 shrink-0 bg-muted mx-1 sm:w-12 tablette:mx-0 tablette:ml-[15px] tablette:h-4 tablette:w-0.5" />}
-          </Fragment>
-        ))}
-      </div>
-
-      {step === 1 && (
-        <>
-        <Card data-visite="formulaire">
-          <CardHeader><CardTitle>Informations du diagnostic</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 items-end gap-4">
-              <div className="col-span-2" data-visite="nom">
-                <label className="text-sm font-medium mb-1 block">Nom du diagnostic</label>
-                <Input id="champ-name" value={form.name} onChange={e => update('name', e.target.value)} placeholder="Ex: Rénovation Résidence du Lac" className={errCls('name')} />
-              </div>
-              <div className="col-span-2" data-visite="adresse" data-champ="address">
-                <label className="text-sm font-medium mb-1 block">Adresse</label>
-                <AddressAutocomplete
-                  value={form.address}
-                  onChange={v => update('address', v)}
-                  onSelect={handleAddressSelect}
-                  invalid={errors.has('address')}
-                />
-                {enriching ? (
-                  <p className="text-xs text-primary mt-1 flex items-center gap-1.5">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />Récupération des infos du bâtiment…
-                  </p>
-                ) : enrichNote ? (
-                  <p className="text-xs text-emerald-700 mt-1">
-                    {enrichNote}
-                    {entrees && (
-                      <button type="button" onClick={garderLEntreeSeule} className="ml-1 underline hover:text-emerald-900">
-                        Ne garder que {entrees.liste.find(e => e.egid === entrees.choisie)?.adresse ?? "l'entrée choisie"}
-                      </button>
-                    )}
-                  </p>
-                ) : (
-                  <p className="text-xs text-muted-foreground mt-1">Commencez à taper, puis choisissez l'adresse : NPA, ville, canton, parcelle, terrain, année et surface se remplissent automatiquement.</p>
-                )}
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1 block">Code postal</label>
-                <Input id="champ-postalCode" value={form.postalCode} onChange={e => update('postalCode', e.target.value)} placeholder="1006" maxLength={4} className={errCls('postalCode')} />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1 block">Ville</label>
-                <Input id="champ-city" value={form.city} onChange={e => update('city', e.target.value)} placeholder="Lausanne" className={errCls('city')} />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1 block">Canton</label>
-                <Select id="champ-canton" value={form.canton} onChange={e => update('canton', e.target.value)} className={errCls('canton')}>
+          {lieuOuvert ? (
+            <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_minmax(0,6rem)] gap-3">
+              <Champ champ="postalCode" label="NPA">
+                <Input value={form.postalCode} onChange={e => update('postalCode', e.target.value)} placeholder="1006" maxLength={4} className={errCls('postalCode')} />
+              </Champ>
+              <Champ champ="city" label="Localité">
+                <Input value={form.city} onChange={e => update('city', e.target.value)} placeholder="Lausanne" className={errCls('city')} />
+              </Champ>
+              <Champ champ="canton" label="Canton">
+                <Select value={form.canton} onChange={e => update('canton', e.target.value)} className={errCls('canton')}>
                   {CANTONS.map(c => <option key={c}>{c}</option>)}
                 </Select>
-              </div>
-
-              {/* La carte, posée juste après la localisation.
-                  Une adresse choisie dans une liste remplit sept champs d'un coup, et
-                  rien ne dit qu'elle désigne le bon bâtiment : deux entrées voisines
-                  portent souvent le même numéro. La carte répond à cette question au
-                  moment où elle se pose, avant que le diagnostiqueur ne se déplace. */}
-              {form.address.trim() && form.city.trim() && (
-                <div className="col-span-2" data-visite="carte">
-                  <label className="text-sm font-medium mb-1 block">Emplacement</label>
-                  <div className="relative h-56 overflow-hidden rounded-xl border sm:h-64">
-                    <Suspense fallback={
-                      <div className="absolute inset-0 flex items-center justify-center bg-slate-100 text-slate-400">
-                        <Loader2 className="h-5 w-5 animate-spin" />
-                      </div>
-                    }>
-                      <ProjectMap
-                        address={form.address}
-                        postalCode={form.postalCode}
-                        city={form.city}
-                        canton={form.canton}
-                      />
-                    </Suspense>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Vérifiez que le repère tombe sur le bâtiment à diagnostiquer.
-                  </p>
-                </div>
-              )}
-              <div>
-                <label className="text-sm font-medium mb-1 block">Année de construction</label>
-                <Input id="champ-yearBuilt" type="number" value={form.yearBuilt} onChange={e => updateNum('yearBuilt', e.target.value)} placeholder="Ex: 1980" className={errCls('yearBuilt')} />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1 block">Année de rénovation</label>
-                <Input id="champ-renovationYear" type="number" value={form.renovationYear} onChange={e => updateNum('renovationYear', e.target.value)} placeholder="Si déjà rénové" />
-              </div>
-              <div className="col-span-2">
-                <label className="text-sm font-medium mb-1 block">Type de bâtiment</label>
-                <Select
-                  value={form.buildingType}
-                  onChange={e => {
-                    const t = e.target.value as BuildingType
-                    update('buildingType', t)
-                    if (!isResidential(t)) update('nbApartments', '')
-                  }}
-                >
-                  {buildingTypeOrder.map(t => <option key={t} value={t}>{buildingTypeLabels[t]}</option>)}
-                </Select>
-              </div>
-              <div className="col-span-2">
-                <label className="text-sm font-medium mb-1 block">Type de toiture<Provenance origine={origines.roofType} /></label>
-                <Select id="champ-roofType" value={form.roofType} onChange={e => update('roofType', e.target.value)}>
-                  <option value="">Non précisé</option>
-                  <option value="PLATE">Plate</option>
-                  <option value="PENTE">En pente</option>
-                  <option value="MIXTE">Mixte</option>
-                </Select>
-                <p className="text-[11px] text-muted-foreground mt-1">Sert au calcul de la surface de toiture. Si non précisé, elle n'est pas présumée.</p>
-              </div>
-              {isResidential(form.buildingType) && (
-                <div>
-                  <label className="text-sm font-medium mb-1 block">Nombre d'appartements<Provenance origine={origines.nbApartments} /></label>
-                  <Input id="champ-nbApartments" type="number" value={form.nbApartments} onChange={e => updateNum('nbApartments', e.target.value)} placeholder="Ex: 12" className={errCls('nbApartments')} />
-                </div>
-              )}
-              <div>
-                <label className="text-sm font-medium mb-1 block">Nombre d'etages<Provenance origine={origines.nbFloors} /></label>
-                <Input id="champ-nbFloors" type="number" value={form.nbFloors} onChange={e => updateNum('nbFloors', e.target.value)} placeholder="Ex: 4" className={errCls('nbFloors')} />
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  {origines.nbFloors === 'plans'
-                    ? 'Lu sur les plans : niveaux hors sol, rez compris.'
-                    : 'Valeur du registre fédéral : combles ou sous-sol parfois comptés, ajustez si besoin.'}
-                </p>
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1 block">Hauteur d'etage (m)<Provenance origine={origines.floorHeight} /></label>
-                <Input type="number" step="0.1" value={form.floorHeight} onChange={e => updateNum('floorHeight', e.target.value)} />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1 block">Nombre de cages<Provenance origine={origines.nbStaircases} /></label>
-                <Input type="number" value={form.nbStaircases} onChange={e => updateNum('nbStaircases', e.target.value)} />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1 block">Honoraires (%)</label>
-                <Input type="number" value={form.honoraryPct} onChange={e => updateNum('honoraryPct', e.target.value)} />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1 block">Reserve (%)</label>
-                <Input type="number" value={form.reservePct} onChange={e => updateNum('reservePct', e.target.value)} />
-              </div>
+              </Champ>
             </div>
-          </CardContent>
-        </Card>
+          ) : form.city.trim() ? (
+            <p className="text-sm text-muted-foreground">
+              {[form.postalCode, form.city].filter(Boolean).join(' ')}, {form.canton}
+              {form.parcelNumber && ` · parcelle n°${form.parcelNumber}`}
+              <button type="button" onClick={() => setCorrigerLieu(true)} className="ml-2 font-medium text-primary hover:underline">Corriger</button>
+            </p>
+          ) : !enriching && (
+            <button type="button" onClick={() => setSaisieLibre(true)} className="text-sm font-medium text-primary hover:underline">
+              Adresse introuvable ? La saisir à la main
+            </button>
+          )}
 
-        {!operationId && extras.length > 0 && (
-          <Card>
-            <CardHeader><CardTitle>{regroupement === 'entrees' ? 'Autres entrées' : 'Bâtiments supplémentaires'}</CardTitle></CardHeader>
-            <CardContent className="space-y-3">
-              {extras.map((b, i) => (
-                <ExtraBuildingCard key={i} index={i} value={b} onChange={(patch) => updateExtra(i, patch)} onRemove={() => removeExtra(i)} />
-              ))}
-
-              {extras.some(b => b.address && b.city) && (
-                <div className="pt-3 border-t">
-                  <p className="text-sm font-medium mb-1">Ces adresses sont…</p>
-                  <p className="text-xs text-muted-foreground mb-2">
-                    {regroupement === 'entrees'
-                      ? 'Un seul dossier et un seul relevé sur site. Une entrée qui diffère reçoit son exception pendant la visite.'
-                      : 'Un dossier et un relevé par bâtiment.'}
-                  </p>
-                  <div className="inline-flex rounded-lg bg-muted p-1">
-                    {([['entrees', 'Les entrées d’un bâtiment'], ['distincts', 'Des bâtiments distincts']] as const).map(([v, label]) => (
-                      <button
-                        key={v}
-                        type="button"
-                        onClick={() => setRegroupement(v)}
-                        className={cn('px-4 py-1.5 rounded-md text-sm font-medium transition-colors', regroupement === v ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground')}
-                      >{label}</button>
-                    ))}
+          {/* Une adresse choisie dans une liste remplit la fiche d'un coup, et
+              rien ne dit qu'elle désigne le bon bâtiment : deux entrées voisines
+              portent souvent le même numéro. La carte répond à cette question au
+              moment où elle se pose, avant que le diagnostiqueur ne se déplace. */}
+          {form.address.trim() && form.city.trim() && (
+            <div data-visite="carte">
+              <div className="relative h-56 overflow-hidden rounded-xl border sm:h-64">
+                <Suspense fallback={
+                  <div className="absolute inset-0 flex items-center justify-center bg-slate-100 text-slate-400">
+                    <Loader2 className="h-5 w-5 animate-spin" />
                   </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
+                }>
+                  <ProjectMap address={form.address} postalCode={form.postalCode} city={form.city} canton={form.canton} />
+                </Suspense>
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">Vérifiez que le repère tombe sur le bâtiment à diagnostiquer.</p>
+            </div>
+          )}
+        </Section>
+
+        <Section
+          titre="Bâtiment"
+          texte="Repris des registres quand l’adresse y figure. Corrigez ce que vous savez mieux."
+          data-visite="fiche"
+        >
+          <Champ champ="name" label="Nom du diagnostic" data-visite="nom">
+            <Input value={form.name} onChange={e => update('name', e.target.value)} placeholder="Ex : Résidence du Lac" className={errCls('name')} />
+          </Champ>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3">
+            <Champ label="Type" className="col-span-2 sm:col-span-1">
+              <Select
+                value={form.buildingType}
+                onChange={e => {
+                  const t = e.target.value as BuildingType
+                  update('buildingType', t)
+                  if (!isResidential(t)) update('nbApartments', '')
+                }}
+              >
+                {buildingTypeOrder.map(t => <option key={t} value={t}>{buildingTypeLabels[t]}</option>)}
+              </Select>
+            </Champ>
+            <Champ champ="yearBuilt" label="Construit en" origine={origines.yearBuilt}>
+              <Input type="number" inputMode="numeric" value={form.yearBuilt} onChange={e => updateNum('yearBuilt', e.target.value)} placeholder="1980" className={cn(NOMBRE, errCls('yearBuilt'))} />
+            </Champ>
+            <Champ champ="renovationYear" label="Rénové en">
+              <Input type="number" inputMode="numeric" value={form.renovationYear} onChange={e => updateNum('renovationYear', e.target.value)} placeholder="Jamais" className={NOMBRE} />
+            </Champ>
+            <Champ
+              champ="nbFloors"
+              label="Étages"
+              origine={origines.nbFloors}
+            >
+              <Input type="number" inputMode="numeric" value={form.nbFloors} onChange={e => updateNum('nbFloors', e.target.value)} placeholder="4" className={cn(NOMBRE, errCls('nbFloors'))} />
+            </Champ>
+            {isResidential(form.buildingType) && (
+              <Champ champ="nbApartments" label="Logements" origine={origines.nbApartments}>
+                <Input type="number" inputMode="numeric" value={form.nbApartments} onChange={e => updateNum('nbApartments', e.target.value)} placeholder="12" className={cn(NOMBRE, errCls('nbApartments'))} />
+              </Champ>
+            )}
+            <Champ champ="roofType" label="Toiture" origine={origines.roofType}>
+              <Select value={form.roofType} onChange={e => update('roofType', e.target.value)}>
+                <option value="">À préciser</option>
+                <option value="PLATE">Plate</option>
+                <option value="PENTE">En pente</option>
+                <option value="MIXTE">Mixte</option>
+              </Select>
+            </Champ>
+          </div>
+        </Section>
+
+        <Section titre="Dimensions" texte="Les métrés en partent. Vos mesures valent mieux que les estimations publiques.">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-5">
+            <Champ champ="builtArea" label="Emprise" unite="m²" origine={origines.builtArea}>
+              <Input type="number" inputMode="decimal" value={form.builtArea} onChange={e => updateNum('builtArea', e.target.value)} placeholder="450" className={cn(NOMBRE, 'pr-10', errCls('builtArea'))} />
+            </Champ>
+            <Champ champ="floorArea" label="Surface de plancher" unite="m²" origine={origines.floorArea}>
+              <Input type="number" inputMode="decimal" value={form.floorArea} onChange={e => updateNum('floorArea', e.target.value)} placeholder="1800" className={cn(NOMBRE, 'pr-10', errCls('floorArea'))} />
+            </Champ>
+            <Champ champ="perimeter" label="Périmètre" unite="m" origine={origines.perimeter}>
+              <Input type="number" inputMode="decimal" value={form.perimeter} onChange={e => updateNum('perimeter', e.target.value)} placeholder="90" className={cn(NOMBRE, 'pr-10', errCls('perimeter'))} />
+            </Champ>
+            <Champ champ="terrainArea" label="Terrain" unite="m²" origine={origines.terrainArea}>
+              <Input type="number" inputMode="decimal" value={form.terrainArea} onChange={e => updateNum('terrainArea', e.target.value)} placeholder="800" className={cn(NOMBRE, 'pr-10')} />
+            </Champ>
+          </div>
+          {perimetreDouteux && (
+            <p className="flex gap-2 text-xs leading-relaxed text-amber-800">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{perimetreDouteux}
+            </p>
+          )}
+          {/* Redit sous les valeurs qu'il concerne : c'est d'elles que partent tous les métrés. */}
+          {depuisLeRegistre.length > 0 && (
+            <p className="flex gap-2 text-xs leading-relaxed text-muted-foreground">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+              <span>Repris des registres : {depuisLeRegistre.join(', ')}. {AVERTISSEMENT_VALEURS_PUBLIQUES}</span>
+            </p>
+          )}
+        </Section>
+
+        {/* Les réglages qu'on change rarement : une ligne qui les résume, et on
+            les ouvre au besoin. */}
+        <Section titre="Réglages" texte="Valeurs par défaut, tant que vous n’avez pas mieux.">
+          {reglagesOuverts ? (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3">
+              <Champ label="Hauteur d’étage" unite="m" origine={origines.floorHeight}>
+                <Input type="number" inputMode="decimal" step="0.1" value={form.floorHeight} onChange={e => updateNum('floorHeight', e.target.value)} className={cn(NOMBRE, 'pr-10')} />
+              </Champ>
+              <Champ label="Cages d’escalier" origine={origines.nbStaircases}>
+                <Input type="number" inputMode="numeric" value={form.nbStaircases} onChange={e => updateNum('nbStaircases', e.target.value)} className={NOMBRE} />
+              </Champ>
+              <Champ label="Vitrages" unite="%" origine={origines.windowPct} aide="Part de la façade.">
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={10}
+                  max={60}
+                  value={Math.round(form.windowPct * 100)}
+                  onChange={e => update('windowPct', Math.min(60, Math.max(0, Number(e.target.value) || 0)) / 100)}
+                  className={cn(NOMBRE, 'pr-10')}
+                />
+              </Champ>
+              <Champ label="Surface de façade" unite="m²" origine={origines.facadeArea} aide="Calculée du périmètre si vide.">
+                <Input type="number" inputMode="decimal" value={form.facadeArea} onChange={e => updateNum('facadeArea', e.target.value)} placeholder="Calculée" className={cn(NOMBRE, 'pr-10')} />
+              </Champ>
+              <Champ label="Honoraires" unite="%">
+                <Input type="number" inputMode="decimal" value={form.honoraryPct} onChange={e => updateNum('honoraryPct', e.target.value)} className={cn(NOMBRE, 'pr-10')} />
+              </Champ>
+              <Champ label="Réserve" unite="%">
+                <Input type="number" inputMode="decimal" value={form.reservePct} onChange={e => updateNum('reservePct', e.target.value)} className={cn(NOMBRE, 'pr-10')} />
+              </Champ>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Étages de {String(form.floorHeight).replace('.', ',')} m, {form.nbStaircases || 1} cage{Number(form.nbStaircases) > 1 ? 's' : ''},{' '}
+              {Math.round(form.windowPct * 100)} % de vitrages, honoraires {form.honoraryPct} %, réserve {form.reservePct} %.
+              <button type="button" onClick={() => setReglagesOuverts(true)} className="ml-2 font-medium text-primary hover:underline">Modifier</button>
+            </p>
+          )}
+        </Section>
 
         {!operationId && (
-          <Button type="button" variant="outline" className="w-full" onClick={addExtra}>
-            <Plus className="mr-2 h-4 w-4" />Ajouter une adresse
-          </Button>
-        )}
-        </>
-      )}
-
-      {step === 2 && (
-        <div className="space-y-6">
-          <Card>
-            <CardHeader><CardTitle>Surfaces</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
-              {/* Redit ici, au moment où les surfaces se relisent : c'est d'elles
-                  que partent tous les métrés, et l'avertissement de la carte de
-                  départ est loin. */}
-              {depuisLeRegistre.length > 0 && (
-                <div className="flex gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                  <p>
-                    <span className="font-medium">Repris des registres : {depuisLeRegistre.join(', ')}.</span> {AVERTISSEMENT_VALEURS_PUBLIQUES}
-                  </p>
+          <Section titre="Autres adresses" texte="Les autres entrées du même immeuble, ou d’autres bâtiments du mandat.">
+            {extras.map((b, i) => (
+              <ExtraBuildingCard key={i} index={i} value={b} onChange={(patch) => updateExtra(i, patch)} onRemove={() => removeExtra(i)} />
+            ))}
+            {extras.some(b => b.address && b.city) && (
+              <div>
+                <p className="mb-2 text-sm font-medium">Ces adresses sont…</p>
+                <div className="inline-flex rounded-lg bg-muted p-1">
+                  {([['entrees', 'Les entrées d’un bâtiment'], ['distincts', 'Des bâtiments distincts']] as const).map(([v, label]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setRegroupement(v)}
+                      className={cn('px-4 py-1.5 rounded-md text-sm font-medium transition-colors', regroupement === v ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground')}
+                    >{label}</button>
+                  ))}
                 </div>
-              )}
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-sm font-medium mb-1 block">Surface de plancher (m2)<Provenance origine={origines.floorArea} /></label>
-                  <Input id="champ-floorArea" type="number" value={form.floorArea} onChange={e => updateNum('floorArea', e.target.value)} placeholder="Ex: 1800" className={errCls('floorArea')} />
-                </div>
-                <div>
-                  <label className="text-sm font-medium mb-1 block">Surface batie (m2)<Provenance origine={origines.builtArea} /></label>
-                  <Input id="champ-builtArea" type="number" value={form.builtArea} onChange={e => updateNum('builtArea', e.target.value)} placeholder="Ex: 450" className={errCls('builtArea')} />
-                </div>
-                <div>
-                  <label className="text-sm font-medium mb-1 block">Perimetre (ml)<Provenance origine={origines.perimeter} /></label>
-                  <Input id="champ-perimeter" type="number" value={form.perimeter} onChange={e => updateNum('perimeter', e.target.value)} placeholder="Ex: 90" className={errCls('perimeter')} />
-                </div>
-                <div>
-                  <label className="text-sm font-medium mb-1 block">Surface terrain (m2)</label>
-                  <Input id="champ-terrainArea" type="number" value={form.terrainArea} onChange={e => updateNum('terrainArea', e.target.value)} placeholder="Ex: 800" />
-                </div>
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="text-sm font-medium mb-1 block">Surface de façade (m2)<Provenance origine={origines.facadeArea} /></label>
-                  <Input type="number" value={form.facadeArea} onChange={e => updateNum('facadeArea', e.target.value)} placeholder="Facultatif" />
-                  <p className="text-[11px] text-muted-foreground mt-1">Les métrés la calculent du périmètre, des étages et de la hauteur d’étage ; cette valeur sert de repli.</p>
-                </div>
-                <div className="col-span-2">
-                  <label className="text-sm font-medium mb-1 block">Pourcentage fenetres : {Math.round(form.windowPct * 100)}%<Provenance origine={origines.windowPct} /></label>
-                  <input type="range" min="10" max="60" value={form.windowPct * 100} onChange={e => update('windowPct', +e.target.value / 100)}
-                    className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer" />
-                  <div className="flex justify-between text-xs text-muted-foreground"><span>10%</span><span>60%</span></div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Calculs automatiques</CardTitle>
-              {metrics.facade === 0 && (
-                <p className="text-xs text-muted-foreground">
-                  Renseignez les surfaces ci-dessus pour calculer façade, fenêtres, toitures et échafaudage.
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {regroupement === 'entrees'
+                    ? 'Un seul dossier et un seul relevé sur site. Une entrée qui diffère reçoit son exception pendant la visite.'
+                    : 'Un dossier et un relevé par bâtiment.'}
                 </p>
-              )}
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  { label: 'Facade', value: metrics.facade, unit: 'm2' },
-                  { label: 'Fenetres', value: metrics.windows, unit: 'm2' },
-                  // Tant que le type de toiture n'est pas précisé, on affiche les deux
-                  // hypothèses comme telles : elles ne servent à aucun chiffrage.
-                  { label: 'Toiture (si plate)', value: metrics.flatRoof, unit: 'm2, à préciser' },
-                  { label: 'Toiture (si en pente)', value: metrics.slopedRoof, unit: 'm2, à préciser' },
-                  { label: 'Echafaudage', value: metrics.scaffolding, unit: 'm2' },
-                  { label: 'Communs', value: metrics.commons, unit: 'm2' },
-                  { label: 'Carrelage SDB', value: metrics.tilesBathrooms, unit: 'm2' },
-                  { label: 'Carrelage cuisine', value: metrics.tilesKitchens, unit: 'm2' },
-                  { label: 'Portes palières', value: metrics.landingDoors, unit: 'pce' },
-                  { label: 'Portes intérieures', value: metrics.interiorDoors, unit: 'pce' },
-                ].map(m => (
-                  <div key={m.label} className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
-                    <span className="text-sm">{m.label}</span>
-                    <span className={cn('text-sm font-semibold', m.value > 0 ? '' : 'text-muted-foreground font-normal')}>
-                      {m.value > 0 ? `${m.value.toFixed(0)} ${m.unit}` : 'n.c.'}
-                    </span>
-                  </div>
-                ))}
               </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {step === 3 && (
-        <Card>
-          <CardHeader><CardTitle>Récapitulatif</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <h4 className="font-medium">Informations generales</h4>
-                <div className="space-y-1 text-sm">
-                  <p><span className="text-muted-foreground">Nom :</span> {form.name}</p>
-                  <p><span className="text-muted-foreground">Adresse :</span> {form.address}, {form.postalCode} {form.city} ({form.canton})</p>
-                  <p><span className="text-muted-foreground">Année :</span> {form.yearBuilt}{form.renovationYear ? `, rénové en ${form.renovationYear}` : ''}</p>
-                  <p><span className="text-muted-foreground">Type :</span> <Badge variant="secondary">{buildingTypeLabels[form.buildingType]}</Badge></p>
-                  {form.parcelNumber && <p><span className="text-muted-foreground">Parcelle :</span> n°{form.parcelNumber}</p>}
-                  <p><span className="text-muted-foreground">Appartements :</span> {form.nbApartments}</p>
-                  <p><span className="text-muted-foreground">Etages :</span> {form.nbFloors}</p>
-                </div>
-              </div>
-              <div className="space-y-2">
-                <h4 className="font-medium">Surfaces</h4>
-                <div className="space-y-1 text-sm">
-                  <p><span className="text-muted-foreground">Plancher :</span> {form.floorArea} m2</p>
-                  <p><span className="text-muted-foreground">Batie :</span> {form.builtArea} m2</p>
-                  <p><span className="text-muted-foreground">Facade :</span> {metrics.facade.toFixed(0)} m2</p>
-                  <p><span className="text-muted-foreground">Fenetres :</span> {metrics.windows.toFixed(0)} m2 ({Math.round(form.windowPct * 100)}%)</p>
-                  <p><span className="text-muted-foreground">Terrain :</span> {form.terrainArea} m2</p>
-                  <p><span className="text-muted-foreground">Perimetre :</span> {form.perimeter} ml</p>
-                </div>
-              </div>
-            </div>
-            {importPret?.plans && importPret.plans.fichiers.length > 0 && (
-              <p className="border-t pt-3 text-sm text-muted-foreground">
-                {importPret.plans.fichiers.length > 1
-                  ? `${importPret.plans.fichiers.length} plans rejoindront le dossier, dans Métrés.`
-                  : 'Le plan rejoindra le dossier, dans Métrés.'}
-              </p>
             )}
-            {/* Ce que la création engage : un diagnostic du compte, et une adresse qui ne se change plus. */}
-            <p className="border-t pt-3 text-sm text-muted-foreground" data-visite="creation-engagement">
-              {licence && !licence.illimite && (
-                <>Cette création utilise {besoin > 1 ? `${besoin} diagnostics, un par bâtiment` : '1 diagnostic'} ({libelleDuSolde(licence).toLowerCase()}).{' '}</>
-              )}
-              Vérifiez l’adresse : une fois le diagnostic créé, elle ne se modifie plus que par le support.
+            <Button type="button" variant="outline" size="sm" onClick={addExtra}>
+              <Plus className="mr-1.5 h-4 w-4" />Ajouter une adresse
+            </Button>
+          </Section>
+        )}
+
+        {/* Ce que la création engage, et le bouton. */}
+        <div className="border-t pb-10 pt-6">
+          {stepError && (
+            <p className="mb-3 flex items-center gap-2 text-sm text-amber-800">
+              <AlertCircle className="h-4 w-4 shrink-0" />{stepError}
             </p>
-          </CardContent>
-        </Card>
-      )}
-
-      {stepError && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 shrink-0" />{stepError}
+          )}
+          {error && <p className="mb-3 text-sm text-red-700">{error}</p>}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="max-w-md text-sm text-muted-foreground" data-visite="creation-engagement">
+              {licence && !licence.illimite && (
+                <>Utilise {besoin > 1 ? `${besoin} diagnostics, un par bâtiment` : '1 diagnostic'} ({libelleDuSolde(licence).toLowerCase()}).{' '}</>
+              )}
+              {importPret?.plans && importPret.plans.fichiers.length > 0 && (
+                <>{importPret.plans.fichiers.length > 1 ? `Les ${importPret.plans.fichiers.length} plans rejoindront` : 'Le plan rejoindra'} le dossier.{' '}</>
+              )}
+              {importPret && importPret.releves.length > 0 && (
+                <>{importPret.releves.length} relevé{importPret.releves.length > 1 ? 's seront créés' : ' sera créé'} avec lui.{' '}</>
+              )}
+              L’adresse ne se modifie plus une fois le diagnostic créé.
+            </p>
+            <button
+              type="button"
+              disabled={create.isPending}
+              onClick={creer}
+              data-visite="creer"
+              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0167EA] px-6 text-[15px] font-semibold text-white shadow-[0_10px_24px_-12px_rgba(1,103,234,0.7)] transition-colors hover:bg-[#0154c4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0167EA]/40 focus-visible:ring-offset-2 disabled:opacity-60 sm:min-w-52"
+            >
+              {create.isPending
+                ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{progression ?? 'Création…'}</>
+                : 'Créer le diagnostic'}
+            </button>
+          </div>
         </div>
-      )}
-      {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-
-      <div className="flex justify-between">
-        <Button variant="outline" disabled={create.isPending} onClick={() => step > 1 ? setStep(step - 1) : (setImportPret(null), setDepart(null))}>
-          <ArrowLeft className="mr-2 h-4 w-4" />{step > 1 ? 'Précédent' : 'Point de départ'}
-        </Button>
-        <Button disabled={create.isPending} onClick={goNext} className={cn(step === 3 && 'min-w-44')}>
-          {step < 3
-            ? <>Suivant<ArrowRight className="ml-2 h-4 w-4" /></>
-            : create.isPending
-              ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{progression ?? 'Création…'}</>
-              : <><Check className="mr-2 h-4 w-4" />Créer le diagnostic</>}
-        </Button>
-      </div>
       </>}
 
       {/*
@@ -1112,7 +1081,7 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertCircle className="h-5 w-5 text-amber-500" />
-              {facultatifsVides(demandeOubli ?? 1).length > 1 ? 'Deux champs sont restés vides' : 'Un champ est resté vide'}
+              {champsRestesVides(facultatifsVides(demandeOubli ?? 1).length)}
             </DialogTitle>
           </DialogHeader>
           <p className="mt-1 text-sm text-muted-foreground">

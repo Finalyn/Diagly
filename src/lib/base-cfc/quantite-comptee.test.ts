@@ -208,6 +208,23 @@ describe('une quantité mesurée sur place garde sa mesure, pas son silence', ()
     expect(r[0].patch.estimatedCost).toBe(auto[0].patch.estimatedCost)
   })
 
+  it('ne réécrit pas un relevé que la base ne chiffre pas : rien ne changerait', () => {
+    // Un relevé en très bon état n'a pas de prix dans la base. Il ressortait
+    // à chaque calcul du devis avec une modification vide, renvoyée au
+    // serveur à chaque ouverture du tableau de bord : « Envoi de 3 saisies »
+    // sur tous les écrans, sans fin.
+    const auto = recalculsDesComptages([releve('x', BOIS, { state: 'MAUVAIS' })], ARTICLES, batiment(), 'tous')
+    const quantite = auto[0].patch.area as number
+    expect(recalculsDesComptages([releve('x', BOIS, { state: 'TRES_BON', area: quantite })], ARTICLES, batiment(), 'tous')).toEqual([])
+  })
+
+  it('ne réécrit pas un montant déjà juste, même arrivé en texte du serveur', () => {
+    const auto = recalculsDesComptages([releve('x', BOIS, { state: 'MAUVAIS' })], ARTICLES, batiment(), 'tous')
+    const quantite = auto[0].patch.area as number
+    // Une première écriture de 0 suffit : la suivante ne repart pas.
+    expect(recalculsDesComptages([releve('x', BOIS, { state: 'TRES_BON', area: quantite, estimatedCost: '0.00' })], ARTICLES, batiment(), 'tous')).toEqual([])
+  })
+
   it('laisse tranquille un relevé sans état : il n’a rien à chiffrer', () => {
     const r = recalculsDesComptages([releve('x', FENETRE_BOIS, { quantityManual: true, area: 232.23 })], ARTICLES, batiment(), 'tous')
     expect(r).toHaveLength(0)

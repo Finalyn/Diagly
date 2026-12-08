@@ -25,6 +25,7 @@ interface Props {
   onSelect: (selection: AddressSelection) => void
   invalid?: boolean
   placeholder?: string
+  autoFocus?: boolean
 }
 
 function stripHtml(s: string): string {
@@ -78,7 +79,7 @@ function parseResult(attrs: { label: string; detail: string }): AddressSelection
 
 const SEARCH_URL = 'https://api3.geo.admin.ch/rest/services/api/SearchServer'
 
-export function AddressAutocomplete({ value, onChange, onSelect, invalid, placeholder }: Props) {
+export function AddressAutocomplete({ value, onChange, onSelect, invalid, placeholder, autoFocus }: Props) {
   const [results, setResults] = useState<GeoResult[]>([])
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -135,6 +136,7 @@ export function AddressAutocomplete({ value, onChange, onSelect, invalid, placeh
         placeholder={placeholder ?? 'Rechercher une adresse…'}
         className={cn('pl-10', invalid && 'border-red-400 focus-visible:ring-red-300')}
         autoComplete="off"
+        autoFocus={autoFocus}
       />
       {loading && (
         <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-muted-foreground" />

@@ -245,6 +245,17 @@ export async function envoyer(): Promise<void> {
   }
 }
 
+/**
+ * Relance l'envoi tout de suite, sans attendre le prochain essai programmé
+ * (jusqu'à une minute après plusieurs échecs). Pour le bandeau : on vient de
+ * retrouver du réseau, ou on veut voir si ça passe.
+ */
+export function relancerEnvoi(): void {
+  if (relance) { clearTimeout(relance); relance = null }
+  tentative = 0
+  void envoyer()
+}
+
 /** Oublie les refus affichés, ceux du compte connecté seulement. */
 export function ignorerRefus(): void {
   const moi = useAuth.getState().user?.id
@@ -288,6 +299,8 @@ export function useFileEnvoi() {
   const miennes = moi ? etat.file.filter((o) => o.utilisateurId === moi) : []
   return {
     enAttente: miennes.length,
+    /** Les saisies du compte encore sur l'appareil, dans l'ordre d'envoi. */
+    saisies: miennes,
     parDiagnostic: (diagnosticId: string) => miennes.filter((o) => o.diagnosticId === diagnosticId).length,
     envoiEnCours: etat.enVol !== null,
     injoignable: etat.injoignable,

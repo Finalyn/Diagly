@@ -186,6 +186,18 @@ export function vraimentRelevee(it: ApiDiagnosticItem, calcul: ReturnType<typeof
 const num = (v: string | number | null | undefined) =>
   v == null ? 0 : typeof v === 'number' ? v : Number(v) || 0
 
+/**
+ * Deux valeurs d'un relevé égales. Les montants arrivent du serveur en texte
+ * (« 1500.00 »), le calcul les donne en nombre : on compare les nombres.
+ */
+function memeValeur(a: unknown, b: unknown): boolean {
+  if (a == null || b == null) return a == null && b == null
+  const x = Number(a)
+  const y = Number(b)
+  if (Number.isFinite(x) && Number.isFinite(y)) return Math.abs(x - y) < 0.005
+  return a === b
+}
+
 export function recalculsDesComptages(
   items: ApiDiagnosticItem[],
   articles: ApiArticle[],
@@ -274,6 +286,17 @@ export function recalculsDesComptages(
       const normes = suit(it.normsCost, ouvrage.priceNorms)
       if (normes !== undefined) patch.normsCost = normes
     }
+    // Rien ne changerait : rien à écrire.
+    //
+    // Un relevé que la base ne chiffre pas (très bon état, sans quantité)
+    // ressortait ici avec une modification vide, ou qui réécrivait sa propre
+    // valeur. Le devis se recalcule à chaque ouverture du tableau de bord et du
+    // dossier : la même modification repartait à chaque fois, et le bandeau
+    // annonçait « Envoi de 3 saisies » sur tous les écrans, sans fin. Le
+    // coefficient de marché accompagne un montant ; seul, il ne justifie pas
+    // une écriture.
+    const champs = (Object.keys(patch) as (keyof ApiDiagnosticItem)[]).filter((k) => k !== 'costIndex')
+    if (!champs.some((k) => !memeValeur(patch[k], it[k]))) continue
     recalculs.push({ releveId: it.id, patch })
   }
   return recalculs
