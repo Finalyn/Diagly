@@ -136,7 +136,7 @@ export const VISITES: Visite[] = [
         cible: '[data-visite="nouveau"]',
         cote: 'droite',
         titre: 'Créer un diagnostic',
-        texte: 'Accessible de partout. Quatre départs possibles : avec les plans d’architecte (recommandé), avec les valeurs publiques ou les vôtres à partir de l’adresse, depuis un document (ancien rapport, relevé Excel, Word ou PDF), ou depuis un certificat énergétique cantonal (CECB®).',
+        texte: 'Accessible de partout. Trois départs possibles : avec les plans d’architecte (recommandé), avec les valeurs publiques ou les vôtres à partir de l’adresse, ou depuis un certificat énergétique cantonal (CECB®).',
       },
       {
         cible: '[data-visite="nav-cfc"]',
@@ -196,8 +196,8 @@ export const VISITES: Visite[] = [
         cible: '[data-visite="creation-departs"]',
         cote: 'bas',
         sauterSi: '[data-visite="nom"]',
-        titre: 'Quatre façons de commencer',
-        texte: 'Avec des plans, avec les valeurs publiques ou les vôtres, depuis un document, ou depuis un certificat énergétique. Quand vous partez d’un fichier, l’assistant Diagly le lit et vous relisez tout avant que le dossier soit créé.',
+        titre: 'Trois façons de commencer',
+        texte: 'Avec des plans, avec les valeurs publiques ou les vôtres, ou depuis un certificat énergétique. Quand vous partez d’un fichier, l’assistant Diagly le lit et vous relisez tout avant que le dossier soit créé.',
       },
       {
         cible: '[data-visite="depart-plans"]',
@@ -205,13 +205,6 @@ export const VISITES: Visite[] = [
         sauterSi: '[data-visite="nom"]',
         titre: 'Avec des plans, le départ recommandé',
         texte: 'Les plans d’architecte à l’échelle, en PDF ou en photos. L’assistant y lit l’emprise, le périmètre, les étages, la hauteur d’étage et les vitrages : les métrés partent de mesures, et les plans sont rangés dans le dossier.',
-      },
-      {
-        cible: '[data-visite="depart-document"]',
-        cote: 'bas',
-        sauterSi: '[data-visite="nom"]',
-        titre: 'Depuis un document',
-        texte: 'Un ancien rapport, un relevé Excel, un état des lieux Word ou PDF. Le bâtiment et les éléments décrits sont repris avec leur état, rattachés à votre base, prêts à vérifier sur place.',
       },
       {
         cible: '[data-visite="depart-cecb"]',

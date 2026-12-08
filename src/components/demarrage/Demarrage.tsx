@@ -1,5 +1,5 @@
 /**
- * Les quatre façons de commencer un diagnostic, et la relecture d'un fichier
+ * Les trois façons de commencer un diagnostic, et la relecture d'un fichier
  * lu par l'IA.
  *
  * Les plans d'architecte viennent en premier : c'est le départ recommandé,
@@ -11,14 +11,15 @@
  * l'adresse, puis les registres fédéraux. La carte le dit sans détour : ces
  * valeurs sont des estimations, et les métrés qui en découlent aussi.
  *
- * Les deux derniers départs partent d'un fichier : un document quelconque
- * (ancien rapport, relevé Excel, état des lieux Word ou PDF) ou un certificat
- * énergétique CECB. L'IA en tire le bâtiment et les éléments ; rien n'est
- * créé avant que le diagnostiqueur ait relu, corrigé un article, un état, ou
- * décoché ce qu'il ne veut pas reprendre.
+ * Le dernier départ part d'un fichier : un certificat énergétique CECB. L'IA
+ * en tire le bâtiment et les éléments ; rien n'est créé avant que le
+ * diagnostiqueur ait relu, corrigé un article, un état, ou décoché ce qu'il
+ * ne veut pas reprendre. Le départ par un document quelconque (ancien
+ * rapport, relevé Excel) n'est plus proposé à l'écran, mais sa lecture est
+ * gardée ici.
  */
-import { useMemo, useRef, useState } from 'react'
-import { PenLine, FileText, Zap, Upload, Loader2, AlertCircle, AlertTriangle, ArrowLeft, ArrowRight, RotateCcw, Ruler } from 'lucide-react'
+import { useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Upload, Loader2, AlertCircle, AlertTriangle, ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react'
 import { Button, Card, CardContent, CardHeader, CardTitle, Select } from '@/components/ui'
 import { api, ApiError } from '@/lib/api'
 import { useBaseCfc } from '@/lib/base-cfc/requete'
@@ -27,101 +28,176 @@ import { cn } from '@/lib/utils'
 import type { ApiBaseCfc, BatimentLu, ElementState, LectureCecb, LectureDocument } from '@/lib/api-types'
 import { AVERTISSEMENT_VALEURS_PUBLIQUES, lettreDeClasse, type ImportPret, type SourceImport } from '@/lib/demarrage'
 import { MENTION_CECB } from '@/lib/marque-cecb'
+import { PlanEtage } from '@/pages/marketing/accueil/maquettes/Plan'
+import { PIECES, nombreFr, surface, type CategorieSia } from '@/pages/marketing/accueil/maquettes/donnees'
+import { VUE, Y } from '@/pages/marketing/accueil/maquettes/geometrie'
+import { useMouvementReduit } from '@/pages/marketing/accueil/mouvement'
 
 /** « zero » garde son nom d'origine : c'est le départ par les valeurs publiques ou personnelles. */
 export type Depart = 'plans' | 'zero' | SourceImport
 
 // ---------------------------------------------------------------- choix
 
+/**
+ * Les trois départs proposés. Le départ par un document quelconque n'est plus
+ * offert à l'écran ; sa lecture reste dans ImportFichier, au cas où il
+ * reviendrait.
+ */
+type DepartPropose = Exclude<Depart, 'document'>
+
 interface Choix {
-  id: Depart
-  icone: typeof PenLine
+  id: DepartPropose
   titre: string
   texte: string
   detail: string
   action: string
-  recommande?: boolean
   /** Le détail est une mise en garde, à ne pas lire en passant. */
   avertissement?: boolean
 }
 
-const CHOIX: Choix[] = [
-  {
-    id: 'plans', icone: Ruler, titre: 'Commencer avec des plans', recommande: true,
+const CHOIX: Record<DepartPropose, Choix> = {
+  plans: {
+    id: 'plans', titre: 'Commencer avec des plans',
     texte: 'Les plans d’architecte à l’échelle : étages, façades, coupe. En PDF ou en photos.',
     detail: 'L’IA y lit les mesures du bâtiment (périmètre, emprise, étages, hauteur d’étage, vitrages) : les métrés partent de vos plans, pas d’estimations. Les plans sont rangés dans le dossier.',
     action: 'Déposer les plans',
   },
-  {
-    id: 'zero', icone: PenLine, titre: 'Valeurs publiques ou personnelles',
+  zero: {
+    id: 'zero', titre: 'Valeurs publiques ou personnelles',
     texte: 'Saisissez l’adresse : les registres fédéraux proposent l’année, les surfaces et les étages, que vous pouvez remplacer par vos propres valeurs.',
     detail: AVERTISSEMENT_VALEURS_PUBLIQUES, avertissement: true,
     action: 'Saisir l’adresse',
   },
-  {
-    id: 'document', icone: FileText, titre: 'Importer un document',
-    texte: 'Un ancien rapport, un relevé Excel, un état des lieux Word ou PDF.',
-    detail: 'Le bâtiment et les éléments décrits sont repris, avec leur état, pour être vérifiés sur place.',
-    action: 'Choisir le fichier',
-  },
-  {
-    id: 'cecb', icone: Zap, titre: 'Partir d’un certificat énergétique',
+  cecb: {
+    id: 'cecb', titre: 'Partir d’un certificat énergétique',
     texte: 'Le certificat énergétique cantonal (CECB®) du bâtiment, en PDF.',
     detail: 'Le bâtiment, l’étiquette énergétique et les éléments visés par les mesures recommandées.',
     action: 'Choisir le fichier',
   },
-]
+}
 
+const BOUTON_DEPART = 'group overflow-hidden rounded-2xl border bg-card text-left transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_40px_-16px_rgba(0,0,0,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0167EA]/40'
+
+/**
+ * Les plans en grand, en haut : c'est le départ recommandé, il prend toute la
+ * largeur, son texte à gauche et l'aperçu du plan lu à droite. Dessous, côte
+ * à côte et sans aperçu, l'adresse et le certificat énergétique. Sur
+ * téléphone et sur iPad debout (« tablette »), tout s'empile, l'aperçu des
+ * plans au-dessus de son texte.
+ */
 export function ChoixDepart({ onChoisir }: { onChoisir: (d: Depart) => void }) {
+  const plans = CHOIX.plans
   return (
     <div className="space-y-3">
-      {/* Deux par deux : sur quatre colonnes, dans la largeur du formulaire,
-          les textes tenaient sur des colonnes de quelques mots. Sur iPad debout
-          (« tablette »), les départs s'empilent : à côté du menu, même deux
-          colonnes restaient trop étroites. */}
-      <div className="grid gap-3 md:grid-cols-2 tablette:grid-cols-1" data-visite="creation-departs">
-        {CHOIX.map((c) => (
-          <button
-            key={c.id}
-            data-visite={`depart-${c.id}`}
-            onClick={() => onChoisir(c.id)}
-            className={cn(
-              'group flex flex-col rounded-2xl border bg-card p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_40px_-16px_rgba(0,0,0,0.18)]',
-              c.recommande ? 'border-[#0167EA]/25 hover:border-[#0167EA]/50' : 'border-black/[0.08] hover:border-blue-200',
-            )}
-          >
-            <span className="flex items-start justify-between gap-3">
-              <span className={cn(
-                'flex h-10 w-10 items-center justify-center rounded-xl transition-colors',
-                c.recommande ? 'bg-[#0167EA]/10 text-[#0167EA]' : 'bg-neutral-900/[0.04] text-muted-foreground group-hover:bg-blue-50 group-hover:text-blue-600',
-              )}>
-                <c.icone className="h-5 w-5" strokeWidth={1.6} />
-              </span>
-              {c.recommande && (
-                <span className="rounded-full bg-[#0167EA]/10 px-2 py-0.5 text-[11px] font-medium text-[#0167EA]">Recommandé</span>
-              )}
+      <div className="space-y-3" data-visite="creation-departs">
+        <button
+          data-visite="depart-plans"
+          onClick={() => onChoisir('plans')}
+          className={cn(BOUTON_DEPART, 'flex w-full flex-col-reverse border-[#0167EA]/25 hover:border-[#0167EA]/50 md:flex-row tablette:flex-col-reverse')}
+        >
+          <span className="flex flex-col p-6 md:w-[46%] md:shrink-0 tablette:w-auto">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="text-lg font-semibold">{plans.titre}</span>
+              <span className="rounded-full bg-[#0167EA]/10 px-2 py-0.5 text-[11px] font-medium text-[#0167EA]">Recommandé</span>
             </span>
-            <span className="mt-4 text-base font-semibold">{c.titre}</span>
-            <span className="mt-1 text-sm text-muted-foreground">{c.texte}</span>
-            {c.avertissement ? (
-              <span className="mt-3 flex gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                <span>{c.detail}</span>
-              </span>
-            ) : (
-              <span className="mt-3 border-t border-black/[0.06] pt-3 text-xs text-muted-foreground">{c.detail}</span>
-            )}
-            <span className="mt-auto inline-flex items-center gap-1.5 pt-4 text-sm font-medium text-foreground">
-              {c.action}<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            <span className="mt-1.5 text-sm text-muted-foreground">{plans.texte}</span>
+            <span className="mt-3 border-t border-black/[0.06] pt-3 text-xs leading-relaxed text-muted-foreground">{plans.detail}</span>
+            <span className="mt-auto inline-flex items-center gap-1.5 pt-5 text-sm font-medium text-[#0167EA]">
+              {plans.action}<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </span>
-          </button>
-        ))}
+          </span>
+          {/* Sur fond blanc, comme sur l'accueil : le plan se suffit. */}
+          <span aria-hidden="true" className="flex items-center justify-center border-b border-black/[0.06] px-6 py-6 md:flex-1 md:border-b-0 md:border-l tablette:border-b tablette:border-l-0">
+            <ApercuPlans />
+          </span>
+        </button>
+
+        <div className="grid gap-3 md:grid-cols-2 tablette:grid-cols-1">
+          {(['zero', 'cecb'] as const).map((id) => {
+            const c = CHOIX[id]
+            return (
+              <button
+                key={id}
+                data-visite={`depart-${id}`}
+                onClick={() => onChoisir(id)}
+                className={cn(BOUTON_DEPART, 'flex flex-col border-black/[0.08] hover:border-blue-200')}
+              >
+                <span className="flex flex-1 flex-col p-5">
+                  <span className="text-base font-semibold">{c.titre}</span>
+                  <span className="mt-1 text-sm text-muted-foreground">{c.texte}</span>
+                  {c.avertissement ? (
+                    <span className="mt-3 flex gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      <span>{c.detail}</span>
+                    </span>
+                  ) : (
+                    <span className="mt-3 border-t border-black/[0.06] pt-3 text-xs text-muted-foreground">{c.detail}</span>
+                  )}
+                  <span className="mt-auto inline-flex items-center gap-1.5 pt-4 text-sm font-medium text-foreground">
+                    {c.action}<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
       </div>
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
         <img src="/diagly-mark.svg" alt="" className="h-3.5 w-3.5" />
         Les fichiers sont lus par l’assistant Diagly. Vous relisez tout avant que le diagnostic soit créé.
       </p>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------- aperçu des plans
+
+/** Les teintes des pièces par catégorie SIA, comme sur l'accueil (maquettes/Scenes.tsx). */
+const TEINTE: Record<CategorieSia, string> = { SUP: '#0167EA', SUS: '#7c3aed', SD: '#f59e0b' }
+const depuis = (s: number): CSSProperties => ({ animationDelay: `${s}s` })
+
+/**
+ * Le plan lu par l'IA, en 2D, comme au début de la scène des métrés de
+ * l'accueil : l'étage type des plans d'essai (20 m sur 11, aucun plan de
+ * client) apparaît, puis ses pièces se posent une à une, colorées par
+ * catégorie SIA, chaque séjour et chaque chambre avec sa surface. Ici le plan
+ * reste à plat : pas de passage en 3D. L'animation se joue à l'ouverture de
+ * l'écran (sc-joue, sc-fondu : index.css) ; en mouvement réduit, le plan
+ * s'affiche d'emblée, pièces comprises.
+ */
+function ApercuPlans() {
+  const joue = !useMouvementReduit()
+  return (
+    <span className={cn('relative block w-full max-w-[420px]', joue && 'sc-joue')}>
+      <span className="sc-fondu block" style={depuis(0)}>
+        <PlanEtage />
+      </span>
+      <svg viewBox={VUE} className="absolute inset-0 h-full w-full" fontFamily="Inter Variable, Inter, system-ui, sans-serif">
+        {PIECES.map((piece, i) => {
+          const [x1, y1, x2, y2] = piece.r
+          return (
+            <rect
+              key={piece.numero}
+              className="sc-fondu"
+              style={depuis(0.5 + i * 0.1)}
+              x={x1} y={Y(y2)} width={x2 - x1} height={y2 - y1}
+              fill={TEINTE[piece.sia]} fillOpacity={0.16} stroke={TEINTE[piece.sia]} strokeWidth={0.05}
+            />
+          )
+        })}
+        {PIECES.filter((piece) => piece.sia === 'SUP').map((piece, i) => (
+          <text
+            key={piece.numero}
+            className="sc-fondu"
+            style={depuis(0.8 + i * 0.12)}
+            x={(piece.r[0] + piece.r[2]) / 2} y={Y((piece.r[1] + piece.r[3]) / 2 - 0.62)}
+            fontSize={0.5} fontWeight={600} fill="#0154c4" textAnchor="middle"
+          >
+            {nombreFr(surface(piece))} m²
+          </text>
+        ))}
+      </svg>
+    </span>
   )
 }
 
