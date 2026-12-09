@@ -167,8 +167,8 @@ const TEINTES: { valeur: string | null; nom: string }[] = [
 ]
 
 const HINTS: Record<Tool, string> = {
-  pan: 'Glisse pour déplacer le plan, molette/pincer pour zoomer.',
-  select: 'Touche une forme pour la sélectionner : glisse-la ou ses poignées, tire le point milieu d’un côté pour ajouter un sommet, double-clic sur un sommet pour le retirer. Suppr efface.',
+  pan: 'Glisse pour déplacer le plan, molette/pincer pour zoomer. Touche une forme pour la sélectionner.',
+  select: 'Touche une forme pour la sélectionner : glisse-la ou ses poignées, tire le point milieu d’un côté pour ajouter un sommet, double-clic sur un sommet pour le retirer. Glisse dans le vide pour encadrer plusieurs formes. Suppr efface.',
   calibrate: 'Trace un trait sur une distance connue (glisse), puis saisis sa longueur réelle.',
   measure: 'Glisse pour une cote, ou touche chaque point d’une longueur puis Entrée ou double-clic. Maj : 0, 45 ou 90°.',
   arrow: 'Glisse pour tracer une flèche.',
@@ -374,6 +374,14 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
   const [exportOpen, setExportOpen] = useState(false)
   const [bgColor, setBgColor] = useState(FONDS[0])
   const [selectedAnn, setSelectedAnn] = useState<string | null>(null)
+  /**
+   * Plusieurs formes prises d'un coup dans un cadre de sélection : on les
+   * supprime ensemble. Une forme sélectionnée seule vide le lot.
+   */
+  const [lot, setLot] = useState<string[]>([])
+  /** Le cadre de sélection en cours de tracé, en coordonnées du plan. */
+  const [cadre, setCadre] = useState<{ a: PlanPoint; b: PlanPoint } | null>(null)
+  useEffect(() => { if (selectedAnn) setLot([]) }, [selectedAnn])
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
   const [choixOuvrage, setChoixOuvrage] = useState(false)
   /** Fenêtre de l'analyse par l'IA, et ce que l'analyse a proposé d'échelles et dit en passant. */
@@ -546,7 +554,7 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
 
   // ---- Gestion des pointeurs (pan / pinch / dessin) ----
   const ptrs = useRef<Map<number, { x: number; y: number }>>(new Map())
-  const gesture = useRef<{ mode: 'none' | 'pan' | 'pinch' | 'segment' | 'draw' | 'hatch' | 'dragAnn' | 'dragPoint'; startX: number; startY: number; moved: boolean; lastDist: number; lastMidX: number; lastMidY: number }>(
+  const gesture = useRef<{ mode: 'none' | 'pan' | 'pinch' | 'segment' | 'draw' | 'hatch' | 'dragAnn' | 'dragPoint' | 'cadre'; startX: number; startY: number; moved: boolean; lastDist: number; lastMidX: number; lastMidY: number }>(
     { mode: 'none', startX: 0, startY: 0, moved: false, lastDist: 0, lastMidX: 0, lastMidY: 0 },
   )
   const dragRef = useRef<{ id: string; lastX: number; lastY: number; pointIndex?: number } | null>(null)
@@ -738,6 +746,34 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
     if (tool === 'select') retirerSommet(sp, tol)
   }
 
+  /** La forme visible sous le point touché, la plus haute d'abord ; null si rien. */
+  const formeSous = (sp: PlanPoint, tol: number): string | null => {
+    for (let i = annotationsVisibles.length - 1; i >= 0; i--) {
+      const a = annotationsVisibles[i]
+      if (a.type === 'note' || a.type === 'repere') { if (dist(sp, a.points[0]) < tol * 2) return a.id }
+      else if (a.type === 'arrow') { if (pointSegDist(sp, a.points[0], a.points[1]) < tol) return a.id }
+      else if (a.type === 'measure' || a.type === 'draw') { for (let j = 0; j < a.points.length - 1; j++) if (pointSegDist(sp, a.points[j], a.points[j + 1]) < tol) return a.id }
+      else if (a.type === 'hatch') {
+        if (pointInPoly(sp, a.points) && !(a.trous ?? []).some((t) => pointInPoly(sp, t))) return a.id
+        for (let j = 0; j < a.points.length; j++) if (pointSegDist(sp, a.points[j], a.points[(j + 1) % a.points.length]) < tol) return a.id
+      }
+    }
+    return null
+  }
+
+  /**
+   * Les formes visibles entièrement contenues dans le cadre tracé de a à b.
+   * Entièrement : une grande zone que le cadre ne fait qu'effleurer n'est pas
+   * prise, et l'on ne supprime que ce qu'on a vraiment encadré.
+   */
+  const formesDansLeCadre = (a: PlanPoint, b: PlanPoint): string[] => {
+    const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y)
+    const dedans = (p: PlanPoint) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1
+    return annotationsVisibles
+      .filter((f) => f.type !== 'reference' && f.points.length > 0 && f.points.every(dedans))
+      .map((f) => f.id)
+  }
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (calibrateSeg || notePoint || surHabillage(e)) return
     // Le plan est peut-être encore en train de glisser : on le rattrape là où il est
@@ -767,6 +803,7 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
       gesture.current.lastMidX = (a.x + b.x) / 2
       gesture.current.lastMidY = (a.y + b.y) / 2
       setPending(null)
+      setCadre(null)
       return
     }
     if (n !== 1) return
@@ -806,16 +843,11 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
         }
       }
       // 2. Sinon, sélectionne l'annotation touchée -> déplace l'ensemble ; si rien, on déplace le plan.
-      let hitId: string | null = null
-      for (let i = annotationsVisibles.length - 1; i >= 0 && !hitId; i--) {
-        const a = annotationsVisibles[i]
-        if (a.type === 'note' || a.type === 'repere') { if (dist(sp, a.points[0]) < tol * 2) hitId = a.id }
-        else if (a.type === 'arrow') { if (pointSegDist(sp, a.points[0], a.points[1]) < tol) hitId = a.id }
-        else if (a.type === 'measure' || a.type === 'draw') { for (let j = 0; j < a.points.length - 1 && !hitId; j++) if (pointSegDist(sp, a.points[j], a.points[j + 1]) < tol) hitId = a.id }
-        else if (a.type === 'hatch') { if (pointInPoly(sp, a.points) && !(a.trous ?? []).some((t) => pointInPoly(sp, t))) hitId = a.id; else for (let j = 0; j < a.points.length && !hitId; j++) if (pointSegDist(sp, a.points[j], a.points[(j + 1) % a.points.length]) < tol) hitId = a.id }
-      }
+      const hitId = formeSous(sp, tol)
       if (hitId) { setSelectedAnn(hitId); avantGeste.current = annotations; dragRef.current = { id: hitId, lastX: sp.x, lastY: sp.y }; gesture.current.mode = 'dragAnn' }
-      else { setSelectedAnn(null); gesture.current.mode = 'pan' }
+      // Rien sous le doigt : glisser trace un cadre qui prend tout ce qu'il contient.
+      // Le plan se déplace toujours à deux doigts, à la molette ou barre d'espace tenue.
+      else { setSelectedAnn(null); setLot([]); setCadre({ a: sp, b: sp }); gesture.current.mode = 'cadre' }
     }
     else if (tool === 'reference') {
       // Le calque se déplace comme une annotation : il n'a qu'un point, son coin.
@@ -858,6 +890,7 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
       vitY.current.ajouter(suivante.ty)
       return
     }
+    if (g.mode === 'cadre') { const b = toStage(e.clientX, e.clientY); setCadre((c) => (c ? { ...c, b } : c)); return }
     if (g.mode === 'draw') { setDraft((d) => [...d, toStage(e.clientX, e.clientY)]); return }
     if (g.mode === 'segment' || g.mode === 'hatch') { setCursor(toStage(e.clientX, e.clientY)); return }
     if (g.mode === 'dragAnn' && dragRef.current) {
@@ -953,6 +986,13 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
         setDraft((d) => [...d, contraindre(d[d.length - 1], sp, contraint)])
       }
       setPending(null)
+    } else if (g.mode === 'cadre') {
+      if (cadre && g.moved) {
+        const ids = formesDansLeCadre(cadre.a, sp)
+        if (ids.length === 1) setSelectedAnn(ids[0])
+        else setLot(ids)
+      }
+      setCadre(null)
     } else if (g.mode === 'dragAnn' || g.mode === 'dragPoint') {
       // Un clic qui sélectionne sans rien bouger n'a rien à inscrire.
       if (g.moved && avantGeste.current) retenir(avantGeste.current)
@@ -962,6 +1002,13 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
       if (tool === 'note' && !espaceRef.current) { setNotePoint(sp); setNoteVal('') }
       if (tool === 'fill' && !espaceRef.current) void remplir(sp)
       if (tool === 'count' && !espaceRef.current) poserRepere(sp)
+      // Avec la main, glisser déplace le plan, mais toucher une forme la
+      // sélectionne : on la supprime ou la rattache sans changer d'outil.
+      if (tool === 'pan' && !espaceRef.current && g.mode === 'pan') {
+        const id = formeSous(sp, (e.pointerType === 'touch' ? 22 : 12) / view.zoom)
+        setSelectedAnn(id)
+        if (!id) setLot([])
+      }
     }
 
     if (doubleToucher) surDoubleClic(sp, 22 / view.zoom)
@@ -1450,6 +1497,13 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
   /** Ce qui se dessine et se touche : la page, moins les classifications masquées dans le panneau. */
   const masquee = encastre?.masquee
   const annotationsVisibles = masquee ? annotationsPage.filter((a) => !masquee(a)) : annotationsPage
+  /** Le lot de formes encadrées encore visibles : une autre page ou une forme masquée en sort. */
+  const formesDuLot = lot.length ? annotationsVisibles.filter((a) => lot.includes(a.id)) : []
+  const supprimerLot = () => {
+    if (formesDuLot.length === 0) return
+    retirerZones(formesDuLot.map((a) => a.id))
+    setLot([])
+  }
 
   /** Échelle de la page affichée, selon la même règle que le calcul des quantités. */
   const echelleCourante = echelleDansTable(echelles, scale, pageNum)
@@ -1480,8 +1534,8 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
    * Les gestionnaires lisent l'état du dernier rendu par une référence : la
    * souscription ne change pas à chaque point posé.
    */
-  const clavier = useRef({ terminerTrace, choisirOutil, annuler, refaire, retenir, selectedAnn, etalonne })
-  useEffect(() => { clavier.current = { terminerTrace, choisirOutil, annuler, refaire, retenir, selectedAnn, etalonne } })
+  const clavier = useRef({ terminerTrace, choisirOutil, annuler, refaire, retenir, selectedAnn, etalonne, formesDuLot, supprimerLot })
+  useEffect(() => { clavier.current = { terminerTrace, choisirOutil, annuler, refaire, retenir, selectedAnn, etalonne, formesDuLot, supprimerLot } })
   useEffect(() => {
     const relacherEspace = () => {
       if (espaceRef.current) { espaceRef.current = false; setEspace(false) }
@@ -1525,6 +1579,11 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
         return
       }
 
+      if ((e.key === 'Delete' || e.key === 'Backspace') && k.formesDuLot.length > 0) {
+        e.preventDefault()
+        k.supprimerLot()
+        return
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && k.selectedAnn) {
         const id = k.selectedAnn
         k.retenir(); setAnnotations((a) => a.filter((x) => x.id !== id)); setSelectedAnn(null); setDirty(true)
@@ -1538,6 +1597,8 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
         setPending(null)
         setDraft([])
         setSelectedAnn(null)
+        setLot([])
+        setCadre(null)
         if (k.etalonne) setTool('select')
       }
     }
@@ -1712,7 +1773,7 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
           tronque={suite?.tronque ?? false}
           sansGeometrie={!!suite?.pagesSansGeometrie.includes(pageNum)}
           etalonne={etalonne}
-          masqueeSurMobile={!!selAnn}
+          masqueeSurMobile={!!selAnn || formesDuLot.length > 0}
           onChoisir={(id) => { setTool('select'); setSelectedAnn(id) }}
           onValider={(id) => validerZones([id])}
           onValiderTout={() => validerZones(propositionsPage.map((a) => a.id))}
@@ -1731,7 +1792,7 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
           existants={comptagesDuDossier(projet?.comptages)}
           nomDuPlan={plan.name}
           enCours={enregistrerComptages.isPending}
-          masqueeSurMobile={!!selAnn}
+          masqueeSurMobile={!!selAnn || formesDuLot.length > 0}
           onValiderReperes={() => validerReperes(reperesPage.filter((a) => a.repere!.aValider).map((a) => a.id))}
           onRetirerReperes={() => retirerZones(reperesPage.filter((a) => a.repere!.aValider).map((a) => a.id))}
           onReporter={reporterComptages}
@@ -1966,6 +2027,22 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
                 </g>
               )}
 
+              {/* Le lot encadré, chaque forme soulignée, et le cadre en cours de tracé. */}
+              {formesDuLot.map((a) => (
+                a.type === 'note' || a.type === 'repere'
+                  ? <circle key={`lot${a.id}`} cx={a.points[0].x} cy={a.points[0].y} r={14 / view.zoom} fill="none" stroke="#2563eb" strokeWidth={2.5 / view.zoom} />
+                  : a.type === 'hatch'
+                    ? <polygon key={`lot${a.id}`} points={a.points.map((p) => `${p.x},${p.y}`).join(' ')} fill="#2563eb" fillOpacity={0.12} stroke="#2563eb" strokeWidth={2.5 / view.zoom} />
+                    : <polyline key={`lot${a.id}`} points={a.points.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#2563eb" strokeWidth={3 / view.zoom} strokeLinecap="round" />
+              ))}
+              {cadre && (
+                <rect
+                  x={Math.min(cadre.a.x, cadre.b.x)} y={Math.min(cadre.a.y, cadre.b.y)}
+                  width={Math.abs(cadre.b.x - cadre.a.x)} height={Math.abs(cadre.b.y - cadre.a.y)}
+                  fill="#2563eb" fillOpacity={0.08} stroke="#2563eb" strokeWidth={1.5 / view.zoom} strokeDasharray={`${6 / view.zoom} ${4 / view.zoom}`}
+                />
+              )}
+
               {pending && cursor && draft.length === 0 && (
                 <line x1={pending.x} y1={pending.y} x2={curseurContraint!.x} y2={curseurContraint!.y} stroke={couleurBrouillon} strokeWidth={strokeW} strokeDasharray={`${6 / view.zoom} ${4 / view.zoom}`} />
               )}
@@ -2110,6 +2187,15 @@ export function PlanEditor({ plan, onClose, encastre }: { plan: ApiPlan; onClose
               <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3 sm:bottom-auto sm:top-14">
                 <AnalyseEnFond onOuvrir={() => setAnalyseOuverte(true)} />
               </div>
+            )}
+
+            {formesDuLot.length > 0 && !selAnn && !encastre?.revue && (
+              <PanneauLot
+                haut={hautDuPanneau}
+                formes={formesDuLot}
+                onSupprimer={supprimerLot}
+                onFermer={() => setLot([])}
+              />
             )}
 
             {selAnn && !encastre?.revue && (
@@ -2664,6 +2750,58 @@ function ListeDesZones({ zones, selection, mesure, lie, onChoisir }: {
           )
         })}
       </ul>
+    </div>
+  )
+}
+
+/** « Zone proposée » → « zones proposées » : chaque mot prend son s, sauf s'il l'a déjà. */
+const auPluriel = (s: string) => s.toLowerCase().split(' ').map((m) => (/[sx]$/.test(m) ? m : `${m}s`)).join(' ')
+
+/**
+ * Carte du lot encadré : combien de formes, de quelles sortes, et le bouton
+ * qui les supprime toutes. Ctrl+Z les fait revenir.
+ */
+function PanneauLot({ haut, formes, onSupprimer, onFermer }: {
+  haut: number
+  formes: PlanAnnotation[]
+  onSupprimer: () => void
+  onFermer: () => void
+}) {
+  const parSorte = new Map<string, number>()
+  for (const f of formes) {
+    const sorte = f.proposition ? 'Zone proposée' : f.repere ? 'Repère' : NOMS[f.type]
+    parSorte.set(sorte, (parSorte.get(sorte) ?? 0) + 1)
+  }
+  return (
+    <div
+      data-habillage
+      style={{ ['--haut' as string]: `${haut}px` }}
+      className="absolute inset-x-3 bottom-3 z-10 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur sm:inset-x-auto sm:bottom-auto sm:left-3 sm:top-[var(--haut)] sm:w-80"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Sélection</p>
+          <p className="text-lg font-semibold tabular-nums">{formes.length} formes</p>
+          <p className="text-xs text-muted-foreground">
+            {[...parSorte].map(([sorte, n]) => `${n} ${n > 1 ? auPluriel(sorte) : sorte.toLowerCase()}`).join(' · ')}
+          </p>
+        </div>
+        <button
+          onClick={onFermer}
+          className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          title="Désélectionner (Échap)"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <button
+        onClick={onSupprimer}
+        className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-destructive/30 px-3 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 pointer-coarse:min-h-11"
+      >
+        <Trash2 className="h-4 w-4" />
+        Supprimer les {formes.length} formes
+      </button>
+      <p className="mt-2 text-[11px] text-muted-foreground">Suppr efface aussi le lot ; Ctrl+Z le fait revenir.</p>
     </div>
   )
 }
