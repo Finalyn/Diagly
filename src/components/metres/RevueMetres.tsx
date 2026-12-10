@@ -7,8 +7,12 @@
  * sur iPad. La carte dit où l'on en est (« 12 / 87 »), ce qu'est l'élément,
  * sa confiance, sa provenance (aimanté ou non sur le dessin) et ce que disent
  * les cotes lues.
+ *
+ * La file commence par ce qu'il faut vraiment regarder : une fois les
+ * éléments douteux passés, « Valider les N restants » finit la revue d'un
+ * geste.
  */
-import { ArrowLeft, ArrowRight, Check, Loader2, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CheckCheck, Loader2, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MarqueDiagly } from '@/components/plans/AnalyseIA'
 import type { ElementRevue } from '@/lib/plans/revue'
@@ -21,7 +25,7 @@ const CONFIANCES = {
 } as const
 
 export function CarteRevue({
-  element, position, total, decision, validees, rejetees, pret, onValider, onRejeter, onPrecedent, onSuivant, onQuitter,
+  element, position, total, decision, validees, rejetees, reste, enBloc, pret, onValider, onValiderLeReste, onRejeter, onPrecedent, onSuivant, onQuitter,
 }: {
   element: ElementRevue | null
   /** Rang de l'élément dans la file, à partir de 1. */
@@ -31,9 +35,15 @@ export function CarteRevue({
   decision: 'validee' | 'rejetee' | null
   validees: number
   rejetees: number
+  /** Les éléments encore sans décision, celui-ci compris. */
+  reste: number
+  /** Une validation d'un coup est en cours. */
+  enBloc: boolean
   /** La feuille de l'élément est ouverte : on peut décider. */
   pret: boolean
   onValider: () => void
+  /** Valider d'un coup tout ce qui n'a pas encore été décidé. */
+  onValiderLeReste: () => void
   onRejeter: () => void
   onPrecedent: () => void
   onSuivant: () => void
@@ -111,6 +121,16 @@ export function CarteRevue({
                 <ArrowRight className="h-5 w-5" />
               </button>
             </div>
+            {reste > 1 && (
+              <button
+                onClick={onValiderLeReste}
+                disabled={enBloc}
+                className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border text-sm font-medium hover:bg-muted disabled:opacity-40 pointer-coarse:h-12"
+                title="Valider d’un coup tous les éléments pas encore décidés, celui-ci compris"
+              >
+                {enBloc ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}Valider les {reste} restants
+              </button>
+            )}
             <p className="mt-2 text-center text-[11px] text-muted-foreground pointer-coarse:hidden">
               Entrée valider · Suppr rejeter · ← → précédent, suivant · Échap quitter
             </p>

@@ -556,7 +556,7 @@ export const VISITES: Visite[] = [
         cible: '[data-visite="metres-revoir"]',
         cote: 'bas',
         titre: 'Revoir tout le jeu',
-        texte: 'Revoir apparaît en haut dès que quelque chose attend : il passe tout en revue, du moins sûr au plus sûr, la vue cadrée sur chaque élément. Entrée valide, Suppr rejette, les flèches avancent ; sur iPad, de gros boutons.',
+        texte: 'Revoir apparaît en haut dès que quelque chose attend : il passe tout en revue, du moins sûr au plus sûr, la vue cadrée sur chaque élément. Entrée valide, Suppr rejette, les flèches avancent ; sur iPad, de gros boutons. Valider les restants finit la revue d’un coup, et Tout valider, à côté, valide le jeu entier sans revue.',
       },
       {
         cible: '[data-visite="metres-outils"]',

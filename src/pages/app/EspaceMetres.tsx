@@ -15,7 +15,9 @@
  *
  * La revue parcourt tout ce qui attend d'être validé, toutes feuilles
  * confondues, du moins sûr au plus sûr : la vue se cadre sur chaque élément,
- * et l'on décide au clavier ou d'un gros bouton.
+ * et l'on décide au clavier ou d'un gros bouton. Une fois les éléments
+ * douteux regardés, le reste se valide d'un coup ; « Tout valider », à côté
+ * de « Revoir », valide le jeu entier sans revue, après confirmation.
  *
  * Un symbole encadré sur une feuille se cherche sur toutes les feuilles
  * vectorielles du jeu ; ses occurrences, revues, deviennent des repères.
@@ -63,7 +65,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useFicheDepuisPlans } from '@/components/metres/fiche-depuis-plans'
 import {
-  AlertCircle, AlertTriangle, ChevronLeft, Compass, Download, FileSpreadsheet, FolderOpen, Layers, ListChecks, Loader2, Map as Carte, MoreHorizontal, Plus, Presentation,
+  AlertCircle, AlertTriangle, CheckCheck, ChevronLeft, Compass, Download, FileSpreadsheet, FolderOpen, Layers, ListChecks, Loader2, Map as Carte, MoreHorizontal, Plus, Presentation,
   Box, ScanLine, SendHorizontal, Square, Table2, X,
 } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -610,6 +612,44 @@ export function EspaceMetres() {
     setRevue({ ...revue, decisions, index: prochain(revue, decisions) })
   }
   const deplacer = (pas: number) => setRevue((r) => (r ? { ...r, index: Math.max(0, Math.min(r.elements.length - 1, r.index + pas)) } : r))
+
+  // ---- tout valider d'un coup : le jeu entier, ou ce qui reste de la revue
+  // Revoir un à un reste le chemin sûr ; mais une fois les éléments douteux
+  // regardés (la revue les met en tête), le reste se valide d'un geste.
+  const [enBloc, setEnBloc] = useState(false)
+  /** Valide des éléments de plusieurs feuilles, plan par plan, comme le tableau le fait. Vrai si tout est passé. */
+  const validerEnBloc = async (elements: { id: string; planId: string }[]) => {
+    const parPlanId = new Map<string, string[]>()
+    for (const e of elements) parPlanId.set(e.planId, [...(parPlanId.get(e.planId) ?? []), e.id])
+    setEnBloc(true)
+    try {
+      for (const [planId, ids] of parPlanId) await moteur.validerAnnotations(planId, ids)
+      return true
+    } catch {
+      setAvis('La validation s’est arrêtée en route : ce qui n’a pas été validé attend toujours. Réessayez.')
+      return false
+    } finally {
+      setEnBloc(false)
+    }
+  }
+  const toutValider = async () => {
+    const elements = jeu.flatMap(({ plan }) => (plan.annotations ?? []).filter(enAttente).map((a) => ({ id: a.id, planId: plan.id })))
+    if (!elements.length || enBloc) return
+    const n = elements.length
+    const question = n > 1
+      ? `Valider d’un coup les ${n} éléments proposés par l’IA, sur toutes les feuilles ? Ils entrent dans les totaux, et chaque forme reste modifiable ou supprimable ensuite.`
+      : 'Valider l’élément proposé par l’IA ? Il entre dans les totaux, et reste modifiable ou supprimable ensuite.'
+    if (!window.confirm(question)) return
+    await validerEnBloc(elements)
+  }
+  const validerLeReste = async () => {
+    if (!revue || enBloc) return
+    const reste = revue.elements.filter((e) => !revue.decisions[e.id])
+    if (!reste.length || !(await validerEnBloc(reste))) return
+    const validees = Object.fromEntries(reste.map((e) => [e.id, 'validee' as const]))
+    setRevue((r) => (r ? { ...r, decisions: { ...r.decisions, ...validees }, index: r.elements.length } : r))
+  }
+
   const actionsRevue = useRef({ decider, deplacer, quitter: () => setRevue(null) })
   useEffect(() => { actionsRevue.current = { decider, deplacer, quitter: () => setRevue(null) } })
   const revueActive = !!revue
@@ -711,6 +751,8 @@ export function EspaceMetres() {
       onVue={basculerVue}
       aValider={aValiderJeu}
       revueActive={revueActive}
+      enBloc={enBloc}
+      onToutValider={() => void toutValider()}
       rienAExporter={panneau.classifications.length === 0}
       onTiroir={() => setTiroirOuvert(true)}
       onAnalyserTout={() => void moteur.analyserTout()}
@@ -910,8 +952,11 @@ export function EspaceMetres() {
                   decision={courant ? revue.decisions[courant.id] ?? null : null}
                   validees={Object.values(revue.decisions).filter((d) => d === 'validee').length}
                   rejetees={Object.values(revue.decisions).filter((d) => d === 'rejetee').length}
+                  reste={revue.elements.filter((e) => !revue.decisions[e.id]).length}
+                  enBloc={enBloc}
                   pret={pretPourDecider}
                   onValider={() => decider('validee')}
+                  onValiderLeReste={() => void validerLeReste()}
                   onRejeter={() => decider('rejetee')}
                   onPrecedent={() => deplacer(-1)}
                   onSuivant={() => deplacer(1)}
@@ -1042,8 +1087,8 @@ function Onglet({ actif, onClick, visite, titre, children }: {
 }
 
 function BarreDuHaut({
-  nom, adresse, projectId, etat, compteurs, nombresConnus, telephone, tiroir, vue, onVue, aValider, revueActive, rienAExporter,
-  onTiroir, onAnalyserTout, onArreter, onRevoir, onPresentation, onReporter,
+  nom, adresse, projectId, etat, compteurs, nombresConnus, telephone, tiroir, vue, onVue, aValider, revueActive, enBloc, rienAExporter,
+  onTiroir, onAnalyserTout, onArreter, onRevoir, onToutValider, onPresentation, onReporter,
 }: {
   nom: string
   adresse: string
@@ -1058,11 +1103,14 @@ function BarreDuHaut({
   /** Éléments à valider dans tout le jeu. */
   aValider: number
   revueActive: boolean
+  /** Une validation d'un coup est en cours. */
+  enBloc: boolean
   rienAExporter: boolean
   onTiroir: () => void
   onAnalyserTout: () => void
   onArreter: () => void
   onRevoir: () => void
+  onToutValider: () => void
   onPresentation: () => void
   onReporter: () => void
 }) {
@@ -1164,6 +1212,17 @@ function BarreDuHaut({
               title="Revoir un à un tous les éléments à valider du jeu (Entrée valide, Suppr rejette)"
             >
               <ListChecks className="h-4 w-4" />Revoir ({aValider})
+            </button>
+          )}
+          {/* Ou tout valider d'un coup, après une confirmation. */}
+          {!telephone && aValider > 0 && (
+            <button
+              onClick={onToutValider}
+              disabled={revueActive || enBloc}
+              className={bouton}
+              title="Valider d’un coup tout ce que l’IA propose, sur toutes les feuilles du jeu"
+            >
+              {enBloc ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}Tout valider
             </button>
           )}
           {/* Tout ce qui sort du métré, en un seul menu : la présentation, le classeur, le report au dossier. */}
