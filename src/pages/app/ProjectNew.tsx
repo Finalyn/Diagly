@@ -9,7 +9,7 @@ import { fetchRegistryInfo, type EntreeRegistre } from '@/lib/geoadmin'
 import { cumulerLesBatiments } from '@/lib/base-cfc/batiments'
 import { ChoixDepart, ImportFichier, type Depart } from '@/components/demarrage/Demarrage'
 import { ImportPlans } from '@/components/demarrage/ImportPlans'
-import { AVERTISSEMENT_VALEURS_PUBLIQUES, champsEnergie, relevesPourLeDiagnostic, type ImportPret } from '@/lib/demarrage'
+import { AVERTISSEMENT_VALEURS_PUBLIQUES, champsEnergie, lignesDeLaVariante, relevesACreer, type ImportPret } from '@/lib/demarrage'
 
 // Leaflet et sa feuille de style pesent : la carte ne se charge qu'une fois une
 // adresse saisie, pas a l'ouverture du formulaire.
@@ -18,7 +18,7 @@ import { perimeterWarning } from '@/lib/formulas'
 import { buildingTypeLabels, type BuildingType } from '@/data/mock'
 import { cn } from '@/lib/utils'
 import { api, ApiError } from '@/lib/api'
-import type { AggregationMode, ApiBatiment, ApiProject, DimensionSuivie, LicenceDuCompte, RoofType, SourcesDimensions } from '@/lib/api-types'
+import type { AggregationMode, ApiBaseCfc, ApiBatiment, ApiDiagnosticItem, ApiProject, DimensionSuivie, LicenceDuCompte, RoofType, SourcesDimensions } from '@/lib/api-types'
 import { CLE_LICENCE, estLicenceEpuisee, libelleDuSolde, useLicence } from '@/lib/licence'
 import { useVisite } from '@/stores/visite'
 import { PlusDeDiagnostic } from '@/components/licence/PlusDeDiagnostic'
@@ -47,6 +47,8 @@ interface ExtraBuilding {
   perimeter: Num
   floorArea: Num
   terrainArea: Num
+  /** L'EGID de l'entrée, quand un certificat le donne. */
+  egid?: string | null
 }
 
 const emptyBuilding = (): ExtraBuilding => ({
@@ -118,11 +120,13 @@ function entreesALaCreation(
   duRegistre: ApiBatiment[] | undefined,
   form: FormState,
   ajoutees: ExtraBuilding[],
+  egidPremiere?: string | null,
 ): ApiBatiment[] {
   const nombre = (v: Num) => (v === '' ? null : v)
   const premiere: ApiBatiment = {
     id: 'b-1',
     adresse: form.address || null,
+    egid: egidPremiere ?? null,
     floorArea: nombre(form.floorArea),
     builtArea: nombre(form.builtArea),
     nbFloors: nombre(form.nbFloors),
@@ -137,6 +141,7 @@ function entreesALaCreation(
     .map((b, i): ApiBatiment => ({
       id: `b-${base.length + i + 1}`,
       adresse: b.address,
+      egid: b.egid ?? null,
       floorArea: nombre(b.floorArea),
       builtArea: nombre(b.builtArea),
       nbFloors: nombre(b.nbFloors),
@@ -439,7 +444,7 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
 
       // Les entrées d'un même bâtiment : un seul dossier, qui les porte.
       if (validExtras.length > 0 && regroupement === 'entrees') {
-        primary.batiments = entreesALaCreation(primary.batiments, form, validExtras)
+        primary.batiments = entreesALaCreation(primary.batiments, form, validExtras, importPret?.entrees?.[0]?.egid ?? importPret?.batiment.egid)
       }
 
       // Des bâtiments distincts : un regroupement (invisible) + un dossier chacun.
@@ -519,19 +524,49 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
    * relevé, quatre à la fois. Un relevé refusé n'arrête pas les autres.
    */
   async function creerReleves(projet: ApiProject): Promise<number> {
-    if (!importPret?.releves.length) return 0
+    if (!importPret?.releves.length && !importPret?.conseil?.aCreer.length) return 0
     setProgression('Création du diagnostic…')
     const { diagnostic } = await api.projects.createDiagnostic(projet.id, {})
     const base = await queryClient.fetchQuery({ queryKey: ['base-cfc'], queryFn: () => api.cfc.base(), staleTime: 60 * 60 * 1000 })
-    const items = relevesPourLeDiagnostic(importPret, base, projet)
-    let faits = 0
-    for (let i = 0; i < items.length; i += 4) {
-      const lot = items.slice(i, i + 4)
-      const res = await Promise.allSettled(lot.map((it) => api.diagnostics.createItem(diagnostic.id, it)))
-      faits += res.filter((x) => x.status === 'fulfilled').length
-      setProgression(`Création des relevés ${Math.min(i + 4, items.length)}/${items.length}…`)
+    const aCreer = relevesACreer(importPret, base, projet)
+    const crees: { item: ApiDiagnosticItem; mesureIds: string[] }[] = []
+    for (let i = 0; i < aCreer.length; i += 4) {
+      const lot = aCreer.slice(i, i + 4)
+      const res = await Promise.allSettled(lot.map((r) => api.diagnostics.createItem(diagnostic.id, r.item)))
+      res.forEach((x, j) => {
+        if (x.status !== 'fulfilled') return
+        crees.push({ item: x.value.item, mesureIds: lot[j].mesureIds })
+        // Une amélioration retenue (isolation périphérique) rend inutile la
+        // réparation du même ouvrage : le devis ne compte que l'amélioration.
+        if (lot[j].ameliore) void api.diagnostics.updateItem(x.value.item.id, { improvementReplaces: [x.value.item.id] }).catch(() => undefined)
+      })
+      setProgression(`Création des relevés ${Math.min(i + 4, aCreer.length)}/${aCreer.length}…`)
     }
-    return faits
+    await creerLesVariantes(projet, crees, base)
+    return crees.length
+  }
+
+  /**
+   * Les variantes du rapport de conseil que le diagnostiqueur n'a pas retenues
+   * deviennent des variantes du dossier : seulement leurs écarts avec la
+   * variante retenue. Une variante refusée n'arrête pas les autres.
+   */
+  async function creerLesVariantes(projet: ApiProject, crees: { item: ApiDiagnosticItem; mesureIds: string[] }[], base: ApiBaseCfc) {
+    const conseil = importPret?.conseil
+    if (!conseil?.aCreer.length) return
+    for (let i = 0; i < conseil.aCreer.length; i++) {
+      const v = conseil.aCreer[i]
+      setProgression(`Création des variantes ${i + 1}/${conseil.aCreer.length}…`)
+      try {
+        const { variant } = await api.variants.create(projet.id, {
+          name: `${v.nom} (CECB)`.slice(0, 120),
+          description: (v.description || null)?.slice(0, 4000) ?? null,
+        })
+        const lignes = lignesDeLaVariante(v, importPret!.releves, crees, base, projet, importPret!.fichier)
+        for (const l of lignes) await api.variants.addLine(variant.id, l).catch(() => undefined)
+      } catch { /* la variante se recrée à la main, dans l'onglet Variantes */ }
+    }
+    queryClient.invalidateQueries({ queryKey: ['variants', projet.id] })
   }
 
   /**
@@ -583,6 +618,23 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
       ...mesures,
     }))
     if (b.nom?.trim()) setNomSaisi(true)
+    // Un certificat qui liste plusieurs EGID : les entrées d'un même bâtiment.
+    // La première est l'adresse de la fiche, les suivantes les adresses
+    // ajoutées, à compléter si le certificat ne les donne pas.
+    const entreesLues = imp.entrees ?? []
+    if (entreesLues.length > 1) {
+      if (entreesLues[0].adresse) setForm((prev) => ({ ...prev, address: entreesLues[0].adresse!.trim() }))
+      setExtras(entreesLues.slice(1).map((e) => ({
+        ...emptyBuilding(),
+        address: e.adresse?.trim() ?? '',
+        postalCode: b.npa?.trim() ?? '',
+        city: b.localite?.trim() ?? '',
+        canton: canton && CANTONS.includes(canton) ? canton : 'VD',
+        buildingType: b.type ?? 'LOGEMENT',
+        egid: e.egid,
+      })))
+      setRegroupement('entrees')
+    }
     setErrors(new Set())
     setImportPret(imp)
   }
@@ -798,8 +850,8 @@ function AssistantDeCreation({ licence }: { licence: LicenceDuCompte | undefined
       {depart === 'plans' && !importPret && (
         <ImportPlans onRetour={() => setDepart(null)} onPret={appliquerImport} />
       )}
-      {(depart === 'document' || depart === 'cecb') && !importPret && (
-        <ImportFichier source={depart} onRetour={() => setDepart(null)} onPret={appliquerImport} />
+      {depart === 'cecb' && !importPret && (
+        <ImportFichier onRetour={() => setDepart(null)} onPret={appliquerImport} />
       )}
 
       {(depart === 'zero' || importPret) && <>

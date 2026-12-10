@@ -18,12 +18,10 @@ import { exigerDesDiagnostics } from "../lib/licence.js";
 /**
  * Démarrer un diagnostic à partir d'un fichier.
  *
- * Trois portes : les plans d'architecte, dont l'IA lit les mesures du
- * bâtiment (emprise, périmètre, étages, hauteur d'étage, vitrages) ; un
- * document quelconque (ancien rapport, relevé Excel, état des lieux Word ou
- * PDF), dont elle tire le bâtiment et les éléments observés ; ou un
+ * Deux portes : les plans d'architecte, dont l'IA lit les mesures du
+ * bâtiment (emprise, périmètre, étages, hauteur d'étage, vitrages) ; ou un
  * certificat énergétique CECB, dont elle tire le bâtiment, l'étiquette et les
- * mesures recommandées.
+ * mesures recommandées, et, d'un rapport de conseil CECB Plus, ses variantes.
  *
  * Les éléments sont rapprochés des articles de la base CFC par l'IA, qui reçoit
  * la liste complète ; le serveur vérifie ensuite chaque rapprochement (article
@@ -128,12 +126,20 @@ async function contenuDuFichier(file: Express.Multer.File): Promise<Bloc> {
   throw badRequest("Formats acceptés : PDF, Word (.docx), Excel (.xlsx), CSV ou texte.");
 }
 
-/** La base CFC, résumée pour le prompt : une ligne par article, avec ses étapes. */
-async function baseResumee() {
+/**
+ * La base CFC, résumée pour le prompt : une ligne par article, avec ses étapes.
+ * Pour un certificat énergétique, chaque ligne dit aussi l'amélioration que
+ * l'article propose : c'est elle qui distingue « isoler la façade » (une
+ * amélioration de la façade crépie) de « refaire le crépi » (son état mauvais).
+ */
+async function baseResumee(options: { ameliorations?: boolean } = {}) {
   const [articles, etapes] = await Promise.all([
     prisma.article.findMany({
       where: { actif: true },
-      select: { id: true, cfcCode: true, nom: true, etapes: { select: { etapeNumero: true } } },
+      select: {
+        id: true, cfcCode: true, nom: true, etapes: { select: { etapeNumero: true } },
+        etats: { where: { etat: "amelioration" }, select: { travaux: true } },
+      },
       orderBy: { cfcCode: "asc" },
     }),
     prisma.etapeVisite.findMany({ select: { numero: true, nom: true, zone: true }, orderBy: { numero: "asc" } }),
@@ -143,11 +149,21 @@ async function baseResumee() {
     ...etapes.map((e) => `${e.numero} : ${e.nom} (${e.zone})`),
     "",
     "ARTICLES (id | CFC | nom | étapes où il se relève)",
-    ...articles.map((a) => `${a.id} | ${a.cfcCode} | ${a.nom} | ${a.etapes.map((x) => x.etapeNumero).join(",")}`),
+    ...articles.map((a) => {
+      const amelioration = options.ameliorations ? amelioree(a.etats[0]?.travaux) : null;
+      return `${a.id} | ${a.cfcCode} | ${a.nom} | ${a.etapes.map((x) => x.etapeNumero).join(",")}${amelioration ? ` | amélioration : ${amelioration}` : ""}`;
+    }),
   ].join("\n");
   const etapesParArticle = new Map(articles.map((a) => [a.id, a.etapes.map((x) => x.etapeNumero)]));
-  return { texte, etapesParArticle };
+  const avecAmelioration = new Set(articles.filter((a) => amelioree(a.etats[0]?.travaux)).map((a) => a.id));
+  return { texte, etapesParArticle, avecAmelioration };
 }
+
+/** Les travaux d'amélioration d'un article, s'il en propose : « Néant » n'en est pas une. */
+const amelioree = (travaux: string | null | undefined) => {
+  const t = (travaux ?? "").replace(/\s+/g, " ").trim();
+  return t && !/^n[ée]ant\.?$/i.test(t) ? t.slice(0, 160) : null;
+};
 
 async function demanderAClaude(contenu: Bloc, consigne: string, maxTokens: number) {
   let r: Awaited<ReturnType<typeof fetch>>;
@@ -209,74 +225,153 @@ function rapprocher(articleId: unknown, etapeNumero: unknown, etapesParArticle: 
   return { articleId: articleId.trim().toUpperCase(), etapeNumero: etapes.includes(n) ? n : etapes[0] };
 }
 
-// ---------------------------------------------------------------- document
+// ---------------------------------------------------------------- CECB
 
-router.post("/document", recevoir, async (req, res) => {
-  if (!env.ANTHROPIC_API_KEY) { res.json({ configured: false }); return; }
-  const file = req.file;
-  if (!file) throw badRequest("Aucun fichier reçu.");
-  const contenu = await contenuDuFichier(file);
-  const base = await baseResumee();
-
-  const consigne = `Tu es diagnostiqueur de bâtiments en Suisse romande. Le document ci-dessus décrit un bâtiment : ancien rapport de diagnostic, relevé d'état, état des lieux, tableau Excel de suivi, ou autre.
-
-Extrais :
-1. les informations du bâtiment ;
-2. chaque élément de construction dont le document parle (façade, fenêtres, toiture, chauffage, sanitaires, ascenseur, etc.), avec son état s'il est indiqué.
-
-Rapproche chaque élément d'UN article de la base CFC ci-dessous (par son id) et de l'étape de visite où il se relève (parmi celles de l'article). Si aucun article ne correspond vraiment, mets "articleId": null. N'invente rien : un champ absent du document vaut null.
-
-États : TRES_BON (neuf ou comme neuf), BON (usure normale), MOYEN (entretien ou réparation à prévoir), MAUVAIS (à remplacer, dégâts). Traduis l'échelle du document (notes, couleurs, « à refaire », priorités I/II/III) vers ces quatre états ; null si le document ne dit rien de l'état.
-
-${base.texte}
-
-Réponds UNIQUEMENT par un objet JSON valide, sans texte autour :
-{
- "estUnBatiment": true,
- ${BATIMENT_JSON},
- "elements": [
-  { "source": "libellé tel qu'il apparaît dans le document (court)", "articleId": "A005", "etapeNumero": 1, "etat": "MOYEN", "remarque": "observation utile reprise du document, en une phrase, ou null", "annee": null }
- ],
- "resume": "deux phrases sur ce que contient le document",
- "confiance": "high|medium|low"
-}
-"estUnBatiment" = false si le document ne décrit aucun bâtiment. N'utilise jamais le tiret cadratin.`;
-
-  const { json, tronque } = await demanderAClaude(contenu, consigne, 12_000);
-  const schema = z.object({
-    estUnBatiment: z.boolean().optional(),
-    batiment: batimentSchema.optional(),
-    elements: z.array(z.object({
-      source: z.string().max(300).catch(""), articleId: z.unknown(), etapeNumero: z.unknown(),
-      etat, remarque: str.catch(null), annee: int.catch(null),
-    }).passthrough()).max(300).catch([]),
-    resume: str.catch(null),
-    confiance: z.enum(["high", "medium", "low"]).nullable().optional().catch(null),
-  }).passthrough();
-  const lu = json ? schema.safeParse(json) : null;
-  if (!lu || !lu.success) { res.json({ configured: true, lecture: null, tronque }); return; }
-
-  const elements = lu.data.elements.map((e) => ({
-    source: e.source,
-    ...rapprocher(e.articleId, e.etapeNumero, base.etapesParArticle),
-    etat: e.etat ?? null,
-    remarque: e.remarque ?? null,
-    annee: e.annee ?? null,
-  }));
-  res.json({
-    configured: true,
-    tronque,
-    lecture: {
-      estUnBatiment: lu.data.estUnBatiment !== false,
-      batiment: lu.data.batiment ?? {},
-      elements,
-      resume: lu.data.resume ?? null,
-      confiance: lu.data.confiance ?? null,
-    },
-  });
+/**
+ * Le certificat énergétique : le certificat seul (4 pages, une étiquette et
+ * des mesures) ou le rapport de conseil CECB Plus (une soixantaine de pages,
+ * l'état initial de l'enveloppe et deux à trois variantes de rénovation).
+ *
+ * D'un rapport de conseil, on tire les variantes et leurs mesures, chacune
+ * rapprochée d'un article et dite de l'une de trois façons :
+ *   - MAUVAIS : l'élément est dégradé ou non isolé, les travaux de l'état
+ *     mauvais de l'article sont ceux de la mesure (dalle des combles) ;
+ *   - REMPLACEMENT : l'élément est en bon état mais la variante le change
+ *     quand même (fenêtres récentes de la façade nord) ;
+ *   - AMELIORATION : la mesure est l'amélioration de l'article (isolation
+ *     périphérique d'une façade crépie, raccordement au chauffage à distance).
+ * Le diagnostiqueur choisit ensuite la variante à l'écran ; les autres
+ * deviennent des variantes du dossier.
+ *
+ * La lecture va au modèle des plans, qui réfléchit : un rapport de conseil
+ * demande de relier des tableaux d'annexe à un texte, et de voir quand ils se
+ * contredisent. Elle dure plusieurs minutes, d'où la tâche de fond.
+ */
+const MESSAGES_CECB = {
+  reseau: "Lecture momentanément indisponible (réseau).",
+  indisponible: "Lecture momentanément indisponible.",
+  tropLourd: "Ce certificat est trop lourd pour être lu en une fois. Retirez les annexes inutiles.",
+  interrompue: "La lecture a été interrompue. Réessayez.",
+  journal: "lecture CECB",
+};
+const LECTURES_CECB = new TachesDeFond<Record<string, unknown>>({
+  introuvable: "Lecture introuvable : elle a peut-être expiré. Relancez-la.",
+  dejaEnCours: "Une lecture de certificat est déjà en cours. Attendez qu'elle se termine.",
+  echec: "La lecture du certificat a échoué. Réessayez.",
+  journal: "lecture CECB",
 });
 
-// ---------------------------------------------------------------- CECB
+const etatLu = z.enum(["TRES_BON", "BON", "MOYEN", "MAUVAIS"]).nullable().optional().catch(null);
+const lettre = z.string().max(20).nullable().optional().catch(null);
+
+const cecbSchema = z.object({
+  estUnCertificat: z.boolean().optional(),
+  rapportDeConseil: z.boolean().optional().catch(false),
+  batiment: batimentSchema.optional(),
+  entrees: z.array(z.object({ egid: str.catch(null), adresse: str.catch(null) })).max(20).catch([]).optional(),
+  energie: z.object({
+    sre: num, consumptionHeat: num, consumptionElec: num, energyAgent: str,
+    classEnvelope: str, classGlobal: str, classCo2: str, refYear: int, dateCertificat: str,
+  }).partial().catch({}).optional(),
+  elements: z.array(z.object({
+    libelle: z.string().max(300).catch(""), surface: num.catch(null), valeurU: num.catch(null),
+    etatCecb: str.catch(null), etat: etatLu,
+  })).max(60).catch([]).optional(),
+  variantes: z.array(z.object({
+    code: z.string().max(10).catch(""), nom: str.catch(null), description: z.string().max(2000).nullable().optional().catch(null),
+    reprend: z.string().max(10).nullable().optional().catch(null),
+    cout: num.catch(null), subventions: num.catch(null),
+    classeEnveloppe: lettre, classeGlobale: lettre, classeCo2: lettre,
+    mesures: z.array(z.object({
+      label: z.string().max(300).catch(""), element: str.catch(null),
+      quantite: num.catch(null), unite: z.string().max(10).nullable().optional().catch(null),
+      uAvant: num.catch(null), uApres: num.catch(null), cout: num.catch(null),
+      articleId: z.unknown(), etapeNumero: z.unknown(),
+      etat: etatLu,
+      mode: z.enum(["MAUVAIS", "REMPLACEMENT", "AMELIORATION"]).optional().catch("MAUVAIS"),
+      annee: int.catch(null), remarque: str.catch(null),
+    }).passthrough()).max(40).catch([]),
+  })).max(6).catch([]).optional(),
+  mesures: z.array(z.object({
+    label: z.string().max(300).catch(""), priorite: z.string().max(20).nullable().optional().catch(null),
+    articleId: z.unknown(), etapeNumero: z.unknown(),
+  }).passthrough()).max(60).catch([]).optional(),
+  remarques: z.array(z.string().max(500)).max(20).catch([]).optional(),
+  confiance: z.enum(["high", "medium", "low"]).nullable().optional().catch(null),
+}).passthrough();
+
+const unite = (u: string | null | undefined) => {
+  const v = (u ?? "").toLowerCase().replace("²", "2").replace(/\s/g, "");
+  if (v === "m2") return "m2";
+  if (v === "ml" || v === "m") return "ml";
+  if (v === "pce" || v === "pc" || v === "pièce" || v === "pieces" || v === "pièces") return "pce";
+  return null;
+};
+
+/**
+ * Ce que le serveur garde de la lecture. Une amélioration n'est retenue que
+ * si l'article en propose une : sinon la mesure redevient un remplacement,
+ * qui se chiffre sur l'état mauvais de l'article. Les codes de variante sont
+ * réduits à une lettre, et une variante qui en « reprend » une inconnue ne
+ * reprend rien.
+ */
+function validerLectureCecb(json: unknown, base: Awaited<ReturnType<typeof baseResumee>>) {
+  const lu = cecbSchema.safeParse(json);
+  if (!lu.success) return null;
+  const d = lu.data;
+  const codes = new Set<string>();
+  const variantes = (d.variantes ?? [])
+    .map((v, i) => ({ ...v, code: (v.code.trim().toUpperCase().match(/[A-Z0-9]+/)?.[0] ?? String.fromCharCode(65 + i)).slice(0, 3) }))
+    .filter((v) => (codes.has(v.code) ? false : (codes.add(v.code), true)))
+    .map((v) => ({
+      code: v.code,
+      nom: v.nom ?? `Variante ${v.code}`,
+      description: v.description ?? null,
+      reprend: v.reprend && codes.has(v.reprend.trim().toUpperCase()) && v.reprend.trim().toUpperCase() !== v.code ? v.reprend.trim().toUpperCase() : null,
+      cout: v.cout ?? null,
+      subventions: v.subventions ?? null,
+      classeEnveloppe: v.classeEnveloppe ?? null,
+      classeGlobale: v.classeGlobale ?? null,
+      classeCo2: v.classeCo2 ?? null,
+      mesures: v.mesures.filter((m) => m.label).map((m, j) => {
+        const r = rapprocher(m.articleId, m.etapeNumero, base.etapesParArticle);
+        const mode = m.mode === "AMELIORATION" && !(r.articleId && base.avecAmelioration.has(r.articleId)) ? "REMPLACEMENT" : (m.mode ?? "MAUVAIS");
+        return {
+          id: `${v.code}-${j + 1}`,
+          label: m.label, element: m.element ?? null,
+          quantite: m.quantite != null && m.quantite > 0 ? m.quantite : null, unite: unite(m.unite),
+          uAvant: m.uAvant ?? null, uApres: m.uApres ?? null, cout: m.cout ?? null,
+          ...r, etat: m.etat ?? null, mode, annee: m.annee ?? null, remarque: m.remarque ?? null,
+        };
+      }),
+    }));
+  // Une reprise en boucle (A reprend B qui reprend A) n'en est pas une.
+  for (const v of variantes) {
+    const vues = new Set([v.code]);
+    let suivante = v.reprend;
+    while (suivante) {
+      if (vues.has(suivante)) { v.reprend = null; break; }
+      vues.add(suivante);
+      suivante = variantes.find((x) => x.code === suivante)?.reprend ?? null;
+    }
+  }
+  return {
+    estUnCertificat: d.estUnCertificat !== false,
+    rapportDeConseil: variantes.length > 0,
+    batiment: d.batiment ?? {},
+    entrees: (d.entrees ?? []).filter((e) => e.egid || e.adresse).map((e) => ({ egid: e.egid ?? null, adresse: e.adresse ?? null })),
+    energie: d.energie ?? {},
+    elements: (d.elements ?? []).filter((e) => e.libelle).map((e) => ({
+      libelle: e.libelle, surface: e.surface ?? null, valeurU: e.valeurU ?? null, etatCecb: e.etatCecb ?? null, etat: e.etat ?? null,
+    })),
+    variantes,
+    mesures: (d.mesures ?? []).filter((m) => m.label).map((m) => ({
+      label: m.label, priorite: m.priorite ?? null, ...rapprocher(m.articleId, m.etapeNumero, base.etapesParArticle),
+    })),
+    remarques: d.remarques ?? [],
+    confiance: d.confiance ?? null,
+  };
+}
 
 router.post("/cecb", recevoir, async (req, res) => {
   if (!env.ANTHROPIC_API_KEY) { res.json({ configured: false }); return; }
@@ -284,59 +379,70 @@ router.post("/cecb", recevoir, async (req, res) => {
   if (!file) throw badRequest("Aucun fichier reçu.");
   if (file.mimetype !== "application/pdf" && extension(file.originalname) !== "pdf") throw badRequest("Le certificat doit être un PDF.");
   const contenu = await contenuDuFichier(file);
-  const base = await baseResumee();
+  const base = await baseResumee({ ameliorations: true });
 
-  const consigne = `Tu es expert des certificats énergétiques cantonaux des bâtiments (CECB) en Suisse. Le PDF ci-dessus est un certificat. Extrais uniquement ce qui y figure ; un champ absent vaut null, n'invente jamais.
+  const consigne = `Tu es expert des certificats énergétiques cantonaux des bâtiments (CECB) en Suisse et diagnostiqueur de bâtiments. Le PDF ci-dessus est soit un certificat CECB seul, soit un rapport de conseil CECB Plus (état initial du bâtiment, puis variantes de rénovation A, B, C...). Extrais uniquement ce qui y figure ; un champ absent vaut null, n'invente jamais. Recopie les libellés avec leurs accents.
 
-Pour chaque mesure d'amélioration recommandée, indique l'article de la base CFC ci-dessous qui correspond à l'élément EXISTANT concerné, celui que le diagnostiqueur ira vérifier sur place, et non à la solution proposée : pour « isoler la façade », la façade actuelle (non isolée) ; pour « remplacer la chaudière à mazout par une pompe à chaleur », la chaudière à mazout. Donne aussi l'étape de visite où cet article se relève. "articleId": null si l'élément existant n'a pas d'article (par exemple une installation qui n'existe pas encore). Recopie les libellés avec leurs accents.
+1. Le bâtiment, et ses entrées : chaque EGID listé (souvent « 883991_0 » : garde « 883991 ») avec son adresse si le rapport la donne.
+2. L'étiquette de l'état initial (classes enveloppe, globale, CO₂ ; consommations en kWh/m² par an).
+3. L'état initial des éléments de l'enveloppe et des installations, tel que le rapport le décrit (tableau des éléments : surface, valeur U, état général). "etat" traduit l'état général : neuf → TRES_BON, bon ou légèrement usé → BON, usé → MOYEN, vétuste ou en fin de vie → MAUVAIS.
+4. Pour un rapport de conseil, chaque variante. Les variantes sont souvent cumulatives (B reprend A, C reprend B) : dans ce cas "reprend" donne le code de la variante reprise, et "mesures" ne liste QUE les mesures que la variante ajoute. Pour chaque mesure :
+   - "element" : l'élément existant concerné ; "quantite" et "unite" (m2, ml ou pce) tirées du rapport ; valeurs U avant et après ; coût du rapport en CHF.
+   - "articleId" : l'article de la base CFC ci-dessous qui correspond à l'élément, et "etapeNumero" l'étape où il se relève (parmi celles de l'article). null si aucun article ne convient vraiment.
+   - "etat" : l'état constaté de l'élément existant (même échelle qu'au point 3), null s'il n'existe pas encore.
+   - "mode", à choisir dans cet ordre :
+     AMELIORATION si la mesure correspond à l'amélioration de l'article (indiquée après « amélioration : » dans la base), par exemple une isolation périphérique sur une façade crépie non isolée, ou un raccordement au chauffage à distance. Pour un changement d'agent énergétique, prends l'article de la NOUVELLE installation qui porte cette amélioration, avec "etat": null.
+     MAUVAIS si l'élément est dégradé, vétuste, non isolé ou insuffisamment isolé : les travaux de l'état mauvais de l'article font la mesure (isoler une dalle, remplacer des fenêtres à simple vitrage).
+     REMPLACEMENT si l'élément est en bon état mais que la variante le change quand même (fenêtres récentes remplacées avec les autres, chaudière récente).
+   Si le rapport distingue des parties d'un même élément en états différents (fenêtres d'origine et fenêtres récentes d'une façade), fais deux mesures, chacune avec sa quantité.
+5. Pour un certificat seul (sans variantes), les mesures recommandées dans "mesures", rapprochées de l'article de l'élément EXISTANT que le diagnostiqueur ira vérifier sur place ; "variantes" reste vide.
+6. Dans "remarques", les incohérences du rapport que le diagnostiqueur doit connaître (orientation contredite par les annexes, valeur U différente entre texte et annexe, texte recopié d'un autre dossier, surfaces nettes et brutes mélangées). Une phrase chacune. Liste vide s'il n'y en a pas.
 
 ${base.texte}
 
 Réponds UNIQUEMENT par un objet JSON valide, sans texte autour :
 {
  "estUnCertificat": true,
+ "rapportDeConseil": true,
  ${BATIMENT_JSON},
+ "entrees": [ { "egid": "883991", "adresse": "Chemin de Champrilly 16" } ],
  "energie": {
-  "sre": 250.5, "consumptionHeat": 120.0, "consumptionElec": 30.0,
+  "sre": 2800, "consumptionHeat": 120.0, "consumptionElec": 8.0,
   "energyAgent": "Mazout|Gaz|Pompe à chaleur|Bois|Électricité|Chauffage à distance|...",
-  "classEnvelope": "A|B|C|D|E|F|G", "classGlobal": "A|B|C|D|E|F|G",
-  "refYear": 2019, "dateCertificat": "2021-05-17"
+  "classEnvelope": "G", "classGlobal": "D", "classCo2": "F",
+  "refYear": 2019, "dateCertificat": "2023-02-03"
  },
+ "elements": [ { "libelle": "Fenêtres et portes", "surface": 313, "valeurU": 2.5, "etatCecb": "vétustes", "etat": "MAUVAIS" } ],
+ "variantes": [
+  { "code": "A", "nom": "Variante A", "description": "une phrase sur ce que fait la variante", "reprend": null,
+    "cout": 234400, "subventions": 0, "classeEnveloppe": "E", "classeGlobale": "D", "classeCo2": "E",
+    "mesures": [ { "label": "Isolation de la dalle sous combles", "element": "Plafond contre combles non chauffés", "quantite": 580, "unite": "m2", "uAvant": 0.44, "uApres": 0.15, "cout": 145000, "articleId": "N010", "etapeNumero": 3, "etat": "BON", "mode": "MAUVAIS", "annee": null, "remarque": null } ] }
+ ],
  "mesures": [ { "label": "mesure recommandée, courte", "priorite": "haute|moyenne|basse", "articleId": "A010", "etapeNumero": 1 } ],
+ "remarques": [ "..." ],
  "confiance": "high|medium|low"
 }
-"sre" en m². Consommations en kWh/m² par an. "estUnCertificat" = false si le PDF n'est pas un certificat énergétique. N'utilise jamais le tiret cadratin.`;
+"sre" en m². "estUnCertificat" = false si le PDF n'est pas un certificat énergétique. N'utilise jamais le tiret cadratin.`;
 
-  const { json, tronque } = await demanderAClaude(contenu, consigne, 4000);
-  const schema = z.object({
-    estUnCertificat: z.boolean().optional(),
-    batiment: batimentSchema.optional(),
-    energie: z.object({
-      sre: num, consumptionHeat: num, consumptionElec: num, energyAgent: str,
-      classEnvelope: str, classGlobal: str, refYear: int, dateCertificat: str,
-    }).partial().catch({}).optional(),
-    mesures: z.array(z.object({
-      label: z.string().max(300).catch(""), priorite: z.string().max(20).nullable().optional().catch(null),
-      articleId: z.unknown(), etapeNumero: z.unknown(),
-    }).passthrough()).max(60).catch([]),
-    confiance: z.enum(["high", "medium", "low"]).nullable().optional().catch(null),
-  }).passthrough();
-  const lu = json ? schema.safeParse(json) : null;
-  if (!lu || !lu.success) { res.json({ configured: true, lecture: null, tronque }); return; }
-
-  res.json({
-    configured: true,
-    tronque,
-    lecture: {
-      estUnCertificat: lu.data.estUnCertificat !== false,
-      batiment: lu.data.batiment ?? {},
-      energie: lu.data.energie ?? {},
-      mesures: lu.data.mesures.filter((m) => m.label).map((m) => ({
-        label: m.label, priorite: m.priorite ?? null, ...rapprocher(m.articleId, m.etapeNumero, base.etapesParArticle),
-      })),
-      confiance: lu.data.confiance ?? null,
-    },
+  const id = LECTURES_CECB.lancer(req.auth!.sub, async (signal) => {
+    const { json, tronque, refus } = await demanderAuModeleDesPlans(
+      [contenu, { type: "text", text: consigne }],
+      { maxTokens: 32_000, signal, messages: MESSAGES_CECB },
+    );
+    return { configured: true, tronque, refus, lecture: json ? validerLectureCecb(json, base) : null };
   });
+  res.status(202).json({ configured: true, enCours: id });
+});
+
+router.get("/cecb/:id", (req, res) => {
+  const suivi = LECTURES_CECB.suivre(req.params.id, req.auth!.sub);
+  if (suivi.etat === "en_cours") { res.json({ etat: "en_cours" }); return; }
+  res.json({ etat: "prete", ...suivi.resultat });
+});
+
+router.delete("/cecb/:id", (req, res) => {
+  LECTURES_CECB.arreter(req.params.id, req.auth!.sub);
+  res.status(204).end();
 });
 
 // ---------------------------------------------------------------- plans
